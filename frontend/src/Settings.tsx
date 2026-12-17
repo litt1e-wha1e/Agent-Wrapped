@@ -1,0 +1,284 @@
+import { FolderOpen, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Dialog, Dot, Menu, Panel, Seg } from './components'
+import { nf } from './stats'
+import { CLIENTS, type Settings as Prefs, type Snapshot, type WatchStatus } from './types'
+
+type Props = {
+  snap: Snapshot
+  watchState?: WatchStatus['state']
+  busy: boolean
+  theme: string
+  motion: boolean
+  onMotion: () => void
+  onTheme: (s: string) => void
+  configure: (s: Prefs, rescan?: boolean) => Promise<void>
+  clear: () => void
+  force: () => void
+  demo: boolean
+}
+function Toggle({
+  on,
+  flip,
+  label,
+  disabled = false,
+}: {
+  on: boolean
+  flip: () => void
+  label: string
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="switch"
+      aria-label={label}
+      aria-checked={on}
+      onClick={flip}
+      disabled={disabled}
+    >
+      <i />
+    </button>
+  )
+}
+function Row({ label, description, children }: { label: string; description?: string; children: ReactNode }) {
+  return (
+    <div className="settingRow">
+      <div>
+        <strong>{label}</strong>
+        {description && <p>{description}</p>}
+      </div>
+      {children}
+    </div>
+  )
+}
+const updateDescriptions: Record<WatchStatus['state'], string> = {
+  live: '监听本机日志，写入后自动更新统计。连续写入会合并处理，减少后台开销。',
+  fallback: '部分目录暂时无法监听。后台会重试，也可按 F5 立即刷新。',
+  waiting: '等待客户端创建数据目录。也可以在上方手动选择目录。',
+  interval: '按所选间隔检查本地记录，仅重新解析有变化的来源。',
+  manual: '启动时同步一次，之后按 F5 或点击右上角刷新。',
+  paused: '清空缓存后已暂停自动刷新，按 F5 继续。',
+  off: '所有来源已关闭。请先在上方启用数据源。',
+  error: '自动刷新暂时不可用。请检查数据源，再按 F5 重试。',
+}
+export function Settings({
+  snap,
+  watchState,
+  busy,
+  theme,
+  onTheme,
+  motion,
+  onMotion,
+  configure,
+  clear,
+  force,
+  demo,
+}: Props) {
+  const [confirm, setConfirm] = useState(false)
+  const cfg = snap.settings
+  async function select(path: 'codexPath' | 'antiPath') {
+    const folder = await window.go?.main.App.ChooseFolder()
+    if (folder) await configure({ ...cfg, [path]: folder }, true)
+  }
+  const intervals = [
+    { value: '-1', label: '实时监听' },
+    { value: '0', label: '只手动刷新' },
+    { value: '1', label: '每 1 分钟' },
+    { value: '5', label: '每 5 分钟' },
+    { value: '15', label: '每 15 分钟' },
+    { value: '60', label: '每 60 分钟' },
+  ]
+  return (
+    <>
+      <Panel
+        title="本地数据源"
+        action={
+          <button disabled={busy || demo} className="btn small" onClick={force}>
+            <RefreshCw size={14} />
+            重新索引
+          </button>
+        }
+      >
+        {CLIENTS.map((name, i) => {
+          const s = snap.sources?.find((x) => x.name === name)
+          const toggle = i ? 'antigravity' : 'codex',
+            path = i ? 'antiPath' : 'codexPath'
+          const enabled = cfg[toggle],
+            available = s?.found && enabled
+          const partial = s && (s.failed || s.limited || s.lost || s.encrypted)
+          return (
+            <div className="sourceRow" key={name}>
+              <div className="between">
+                <div className="flex">
+                  <b>{name}</b>
+                  <small className="flex">
+                    <Dot
+                      color={!enabled ? 'var(--muted)' : !available || partial ? 'var(--orange)' : 'var(--mint)'}
+                    />
+                    {!enabled
+                      ? '已暂停'
+                      : !s
+                        ? '未扫描'
+                        : !available
+                          ? '未找到目录'
+                          : partial
+                            ? '部分可读'
+                            : '本地读取'}
+                  </small>
+                </div>
+                <Toggle
+                  label={'读取 ' + name}
+                  on={enabled}
+                  disabled={busy || demo}
+                  flip={() => configure({ ...cfg, [toggle]: !enabled }, true)}
+                />
+              </div>
+              <div className="sourcePath">
+                <code title={cfg[path]}>
+                  {cfg[path] ||
+                    (i ? '自动 · ~/.gemini/antigravity 和 antigravity-ide' : '自动 · CODEX_HOME 或 ~/.codex')}
+                </code>
+                <div className="flex">
+                  {cfg[path] && (
+                    <button
+                      className="textBtn"
+                      onClick={() => configure({ ...cfg, [path]: '' }, true)}
+                      disabled={busy || demo}
+                    >
+                      <RotateCcw size={14} />
+                      恢复默认
+                    </button>
+                  )}
+                  <button className="btn small" disabled={!enabled || busy || demo} onClick={() => select(path)}>
+                    <FolderOpen size={15} />
+                    选择目录
+                  </button>
+                </div>
+              </div>
+              <p>
+                {!enabled
+                  ? '已停用此客户端，重新启用会再次索引。'
+                  : s?.error
+                    ? s.error
+                    : !available
+                      ? i
+                        ? '选择包含 brain 或 conversations 的目录。'
+                        : '选择包含 sessions 或 archived_sessions 的目录。'
+                      : nf(s.sessions) +
+                        ' 个有提问的会话 · ' +
+                        nf(s.indexed) +
+                        ' 份重新解析 · ' +
+                        nf(s.cached) +
+                        ' 份缓存命中 · ' +
+                        nf(s.filtered) +
+                        ' 份已过滤'}
+              </p>
+              {available && !!(s.failed + s.limited + s.encrypted + s.lost) && (
+                <p className="warn">
+                  读取失败 {s.failed} 份　降级 {s.limited} 份　加密且无明文 {s.encrypted} 份　跳过异常项 {s.lost}{' '}
+                  条
+                </p>
+              )}
+            </div>
+          )
+        })}
+        <p className="footnote">
+          仅访问所选客户端的已知记录位置。目录被移走或数据源停用后，成功扫描时会移除对应缓存。
+        </p>
+      </Panel>
+      <Panel title="偏好设置">
+        <Row label="外观">
+          <Seg
+            label="主题"
+            value={theme}
+            options={{ dark: '深色', light: '浅色', system: '跟随系统' }}
+            onChange={onTheme}
+          />
+        </Row>
+        <Row label="数字动画" description="遵循系统的减弱动态效果设置。">
+          <Toggle label="数字动画" on={motion} flip={onMotion} />
+        </Row>
+        <Row
+          label="自动刷新"
+          description={
+            demo
+              ? '演示模式不会监听或读取本机记录。'
+              : watchState
+                ? updateDescriptions[watchState]
+                : '启动时同步一次，之后按所选方式更新。'
+          }
+        >
+          <Menu
+            compact
+            title="自动刷新"
+            disabled={busy}
+            label={intervals.find((i) => i.value === String(cfg.auto))?.label || '手动'}
+            items={intervals}
+            value={String(cfg.auto)}
+            change={(v) => configure({ ...cfg, auto: Number(v) })}
+          />
+        </Row>
+        <Row label="关闭到托盘" description="关闭窗口后在后台保留今日统计。可从托盘菜单彻底退出。">
+          <Toggle
+            label="关闭到托盘"
+            on={cfg.tray}
+            disabled={busy || demo}
+            flip={() => configure({ ...cfg, tray: !cfg.tray })}
+          />
+        </Row>
+      </Panel>
+      <Panel title="统计口径与隐私">
+        <details>
+          <summary>会话、轮次和回复如何计算？</summary>
+          <p>
+            同一客户端的同一会话在所选区间只计一次。含用户输入的回合计一轮，追加消息单独计入提示条数。可见进度与最终回答合并计算该轮回复字符。仅有主线程的可见人机文本参与统计。Antigravity
+            没有独立回合标识时以每次明确用户输入为一轮。
+          </p>
+        </details>
+        <details>
+          <summary>字符、Token 和模型数据有什么限制？</summary>
+          <p>
+            按 Unicode 字素簇计数，包含空格、标点和换行。围栏和行内代码按 Markdown 近似识别。Token
+            按客户端记录汇总，范围可能包含工具、上下文和推理，缺失时不从字符反推。模型按记录归属，不确定时归入未知。旧记录或缺少标记的自动输入可能影响精度。
+          </p>
+        </details>
+        <details>
+          <summary>什么会被保存在本机？</summary>
+          <p>
+            仅缓存数字统计、时间、模型、会话哈希和固定词表的命中次数，目录偏好也在本机。不会上传聊天或存储全文。导出的是统计表或当前的分享图。导出后的文件由你自行保管。
+          </p>
+        </details>
+        <Row label="清空统计缓存" description="原始对话和客户端文件保持不变。">
+          <button disabled={busy || demo} onClick={() => setConfirm(true)} className="btn small danger">
+            <Trash2 size={14} />
+            清空缓存
+          </button>
+        </Row>
+      </Panel>
+      <p className="footnote">Agent Wrapped　1.1.0　·　MIT 开源　·　仅在本机计算</p>
+      {confirm && (
+        <Dialog title="清空统计缓存？" close={() => setConfirm(false)}>
+          <p>
+            仅清除 Agent Wrapped 的本机统计缓存，同时暂停实时监听和定时刷新。手动刷新或重新启动后会从原始记录重建。
+          </p>
+          <div className="actions">
+            <button className="btn" onClick={() => setConfirm(false)}>
+              取消
+            </button>
+            <button
+              className="btn danger"
+              onClick={() => {
+                setConfirm(false)
+                clear()
+              }}
+            >
+              确认清空
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
+}

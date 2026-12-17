@@ -1,0 +1,43 @@
+name: Windows build and tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Ensure NSIS is available
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -LiteralPath 'C:\Program Files (x86)\NSIS\makensis.exe')) {
+            choco install nsis -y --no-progress
+          }
+      - name: Build Windows desktop and installer
+        shell: pwsh
+        run: .\build\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Agent-Wrapped-Windows-x64
+          path: |
+            dist/*.exe
+            LICENSE
+            THIRD_PARTY_NOTICES.txt
