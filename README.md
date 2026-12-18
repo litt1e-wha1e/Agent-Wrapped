@@ -8,16 +8,24 @@ Agent Wrapped 自动读取 Codex 和 Google Antigravity 的本机历史。聊完
 
 Windows x64 · 简体中文 · 深浅主题 · [MIT](LICENSE) · [更新记录](CHANGELOG.md)
 
+## 下载 Windows 版 · v1.1.0
+
+| 版本 | 直接下载 | 使用方法 |
+| --- | --- | --- |
+| 安装版 · x64 | [下载安装程序（EXE）](https://github.com/litt1e-wha1e/Agent-Wrapped/releases/download/v1.1.0/Agent-Wrapped-Setup-1.1.0-x64.exe) | 双击安装，之后从开始菜单打开。 |
+| 免安装版 · x64 | [下载免安装包（ZIP）](https://github.com/litt1e-wha1e/Agent-Wrapped/releases/download/v1.1.0/Agent-Wrapped-Portable-1.1.0-x64.zip) | 解压到本地文件夹，双击 `AgentWrapped.exe`。 |
+
+[发布说明](https://github.com/litt1e-wha1e/Agent-Wrapped/releases/tag/v1.1.0) · [SHA-256 校验文件](https://github.com/litt1e-wha1e/Agent-Wrapped/releases/download/v1.1.0/SHA256SUMS.txt) · [查看最新版本](https://github.com/litt1e-wha1e/Agent-Wrapped/releases/latest)
+
 ![Agent Wrapped 概览，图中为演示数据](docs/overview.png)
 
 ## 开始使用
 
-从源码使用请先按[构建步骤](#从源码构建)生成程序。也可以打开仓库的 **Actions → Windows build and tests**，在成功的工作流中下载 `Agent-Wrapped-Windows-x64` 构建产物并解压。仓库里的截图均使用合成数据。
+两种版本使用相同的本机偏好与缓存，选一个即可。升级前请先从系统托盘退出旧版。安装版默认安装到当前用户，可选择创建桌面快捷方式。
 
-- 安装版双击 `Agent-Wrapped-Setup-1.1.0-x64.exe`。默认安装到当前用户，创建开始菜单快捷方式。桌面快捷方式可以自行勾选。
-- 免安装版直接打开 `AgentWrapped.exe`，使用与安装版相同的本机偏好与缓存。
-- 需要 64 位 Windows 和 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。本地构建的程序没有代码签名。请核对来源和校验和。
-- 如果拿到的是源码压缩包，请先解压，在项目目录执行下方构建命令。
+- 需要 64 位 Windows 和 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+- 程序尚未签名。可在下载目录中用 PowerShell 运行 `Get-FileHash .\Agent-Wrapped-*1.1.0-x64.* -Algorithm SHA256`，对照上方校验文件检查下载内容。
+- GitHub 自动生成的 Source code 压缩包仅含源码。需要自行编译时，请参考[构建步骤](#从源码构建)。仓库截图均使用合成数据。
 
 首次打开会扫描已启用的本地目录。默认看近 7 天，右上角可以选今天、昨天、近 30 天、本月、今年、全部时间或任意起止日。没有历史时会显示数据源设置入口。演示数据只用于开发预览，正式应用不会填充示例。
 
