@@ -28,7 +28,7 @@ for arch in arm64 amd64; do
     -ldflags='-s -w' -o "$work/$arch" .
 done
 lipo -create "$work/arm64" "$work/amd64" -output "$bin"
-lipo -verify_arch arm64 x86_64 "$bin"
+lipo "$bin" -verify_arch arm64 x86_64
 chmod 755 "$bin"
 sed "s/@VERSION@/$version/g" build/macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"

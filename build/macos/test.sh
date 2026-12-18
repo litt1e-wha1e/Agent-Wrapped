@@ -20,7 +20,7 @@ test -s "$app/Contents/Resources/AppIcon.icns"
 test -s "$app/Contents/Resources/LICENSE"
 test -s "$app/Contents/Resources/THIRD_PARTY_NOTICES.txt"
 plutil -lint "$app/Contents/Info.plist"
-lipo -verify_arch arm64 x86_64 "$exe"
+lipo "$exe" -verify_arch arm64 x86_64
 codesign --verify --strict --all-architectures --verbose=2 "$app"
 if LC_ALL=C grep -aEq '/Users/(runner|admin|buildkite)/|[A-Za-z]:\\Users\\' "$exe"; then
   echo "Unexpected build path in packaged binary" >&2
