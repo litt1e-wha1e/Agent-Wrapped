@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Agent Wrapped
+Comment=Review local AI coding activity
+Comment[zh_CN]=查看本机 AI 助手使用统计与个人回顾
+Exec=agent-wrapped
+Icon=agent-wrapped
+Terminal=false
+Categories=Development;Utility;

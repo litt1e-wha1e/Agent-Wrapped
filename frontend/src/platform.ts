@@ -1,5 +1,6 @@
 // The macOS WebView reports MacIntel on both Intel and Apple Silicon.
 export const isMac = typeof navigator !== 'undefined' && /^Mac/.test(navigator.platform)
+export const isLinux = typeof navigator !== 'undefined' && /^Linux/.test(navigator.platform)
 export const refreshShortcut = isMac ? '⌘R' : 'F5'
 export const trayLabel = isMac ? '关闭到菜单栏' : '关闭到托盘'
 

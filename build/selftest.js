@@ -39,12 +39,23 @@
     check(delta.keep === 6 && delta.snapshot.events.length === 2, 'compact tail')
     window.runtime.EventsEmit('aw:test-anti')
     await wait(() => values() === '4/9/14/141', 'live Antigravity totals')
-    one('[aria-label="选择客户端"]').click()
-    await wait(() => one('[role="menuitem"]'), 'source selector')
-    all('[role="menuitem"]')
-      .find((x) => x.textContent === 'Codex')
-      .click()
-    await wait(() => values() === '2/5/9/123', 'filter totals')
+    window.runtime.EventsEmit('aw:test-channels')
+    await wait(() => values() === '7/16/26/280', 'new desktop and CLI files ' + values())
+    window.runtime.EventsEmit('aw:test-claude')
+    await wait(() => values() === '8/18/29/288', 'live Claude CLI totals')
+    const filter = async (channel, totals) => {
+      one('[aria-label="选择客户端"]').click()
+      await wait(() => one('[role="menuitem"]'), 'source selector')
+      all('[role="menuitem"]').find((x) => x.textContent === channel).click()
+      await wait(() => values() === totals, channel + ' filter totals')
+    }
+    await filter('全部 CLI', '3/7/12/139')
+    await filter('全部桌面端', '5/11/17/149')
+    await filter('Claude Code CLI', '1/2/3/8')
+    await filter('Claude Code 桌面端', '1/2/3/8')
+    await filter('Antigravity CLI', '1/2/3/8')
+    await filter('Codex CLI', '1/3/6/123')
+    await filter('Codex 桌面端', '2/5/9/123')
     const nav = all('.navItem')
     for (let i = 1; i < nav.length; i++) {
       nav[i].click()
@@ -79,12 +90,12 @@
     await wait(() => tray.getAttribute('aria-checked') === 'false', 'revert preference')
     const cached = await api.Scan(false)
     check(
-      cached.sources.every((s) => s.cached === 1),
+      cached.sources.length === 3 && cached.sources.every((s) => s.cached === s.files && s.files > 0) && cached.sources.find((s) => s.name === 'Claude Code').sessions === 1,
       'cache',
     )
     check((await api.Clear()).events.length === 0, 'clear')
     check((await api.LiveStatus()).state === 'paused', 'clear pauses watcher')
-    check((await api.Scan(false)).events.length === 11, 'rebuild')
+    check((await api.Scan(false)).events.length === 23, 'rebuild')
     check((await api.LiveStatus()).state === 'live', 'resume after manual scan')
     window.runtime.EventsEmit('aw:self-test', 'PASS')
   } catch (err) {

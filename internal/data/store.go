@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const cacheFormat = "aw-desktop-v1.0.0.9"
+const cacheFormat = "aw-clients-v1.3.0.1"
 
 type Store struct {
 	db      *sql.DB
@@ -84,7 +84,7 @@ func (s *Store) SetConfig(cfg Settings) error {
 	default:
 		return errors.New("invalid refresh interval")
 	}
-	for _, dir := range []string{cfg.CodexPath, cfg.AntiPath} {
+	for _, dir := range []string{cfg.CodexPath, cfg.AntiPath, cfg.AntiCLIPath, cfg.ClaudePath} {
 		if dir != "" && (!filepath.IsAbs(dir) || strings.HasPrefix(dir, `\\`) || strings.HasPrefix(dir, "//")) {
 			return errors.New("local folders only")
 		}
@@ -95,7 +95,7 @@ func (s *Store) SetConfig(cfg Settings) error {
 		return err
 	}
 	defer tx.Rollback()
-	reset := cfg.Codex != prev.Codex || cfg.Antigravity != prev.Antigravity || cfg.CodexPath != prev.CodexPath || cfg.AntiPath != prev.AntiPath
+	reset := cfg.SourcesChanged(prev)
 	if reset {
 		// Revoke visibility immediately, including across an interrupted rescan.
 		if _, err = tx.Exec("DELETE FROM cache; DELETE FROM meta WHERE k='scan'"); err != nil {
@@ -126,7 +126,7 @@ func readUnique(all []Fact) []Fact {
 	result := all[:0]
 	seen := map[string]bool{}
 	for _, e := range all {
-		if seen[e.ID] && e.ID != "" {
+		if (seen[e.ID] && e.ID != "") || antiDuplicate(seen, e) {
 			continue
 		}
 		seen[e.ID] = true
@@ -174,6 +174,7 @@ func (in Input) paths() [6]string {
 func fingerprint(in Input) string {
 	var b strings.Builder
 	b.WriteString(cacheFormat)
+	b.WriteString(in.Channel)
 	for _, path := range in.paths() {
 		if path == "" {
 			continue
@@ -195,7 +196,7 @@ type job struct {
 	pending        bool // retry a live read even if the file stamp is unchanged
 }
 
-func execute(ctx context.Context, j *job, tails codexTails) {
+func execute(ctx context.Context, j *job, tails jsonlTails) {
 	defer func() {
 		if recover() != nil {
 			j.failed = true
@@ -203,7 +204,7 @@ func execute(ctx context.Context, j *job, tails codexTails) {
 	}()
 	var r Result
 	var err error
-	if tails != nil && j.input.Client == Codex && strings.HasSuffix(strings.ToLower(j.input.File), ".jsonl") {
+	if tails != nil && (j.input.Client == Codex || j.input.Client == Claude) && strings.HasSuffix(strings.ToLower(j.input.File), ".jsonl") {
 		r, err = tails.parse(ctx, j.input)
 	} else {
 		r, err = j.adapter.Parse(ctx, j.input)
@@ -340,7 +341,7 @@ func (s *Store) commit(ctx context.Context, next *liveIndex, complete bool) (Sna
 		src := &out.Sources[i]
 		threads := map[string]bool{}
 		for _, f := range out.Events {
-			if f.Kind == "prompt" && f.Client == src.Name {
+			if f.Kind == "prompt" && family(f.Client) == src.Name {
 				threads[f.Thread] = true
 			}
 		}

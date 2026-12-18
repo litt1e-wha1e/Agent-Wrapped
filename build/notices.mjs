@@ -7,7 +7,9 @@ let all =
   'Agent Wrapped · Third-party software and typefaces\n\n' +
   (process.platform === 'darwin'
     ? 'These notices cover the macOS desktop build. WebKit and AppKit are provided by macOS.\n'
-    : 'The following notices cover the Windows desktop build. The Microsoft Edge WebView2 Runtime is provided separately by the system.\n')
+    : process.platform === 'linux'
+      ? 'These notices cover the Linux desktop build. GTK and WebKitGTK are provided by the system.\n'
+      : 'The following notices cover the Windows desktop build. The Microsoft Edge WebView2 Runtime is provided separately by the system.\n')
 function notice(title, path, files) {
   if (!files.length) throw new Error('Check notices for ' + title)
   all += '\n' + '='.repeat(72) + '\n' + title + '\n'
@@ -22,7 +24,7 @@ notice('Go ' + go('env', 'GOVERSION'), go('env', 'GOROOT'), ['LICENSE'])
 const deps = go(
   'list',
   '-tags',
-  'desktop,production',
+  process.platform === 'linux' ? 'desktop,production,webkit2_41' : 'desktop,production',
   '-deps',
   '-f',
   '{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}',

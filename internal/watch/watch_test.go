@@ -23,6 +23,8 @@ func TestRootsAndLogFiltering(t *testing.T) {
 		ok         bool
 	}{
 		{"codex", "2026/01/01/会话.jsonl", true}, {"codex", "d/op.jsonl.zst", true}, {"codex", "d/op.txt", false},
+		{"claude", "project/thread.jsonl", true}, {"claude", "project/agent-test.jsonl", false},
+		{"claude", "project/session/subagents/agent-other.jsonl", false}, {"claude", "root.jsonl", false},
 		{"codex", "../other.jsonl", false}, {"db", "step.db-wal", true}, {"db", "a.pb", true}, {"db", "step.db-shm", false}, {"db", "nested/a.db", false},
 		{"brain", "id/.system_generated/logs/transcript_full.jsonl", true}, {"brain", "id/.system_generated/logs/transcript.jsonl", true},
 		{"brain", "id/artifact.jsonl", false}, {"brain", "id/.system_generated/logs/transcript_full.jsonl.tmp", false},

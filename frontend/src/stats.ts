@@ -1,4 +1,4 @@
-import type { Fact, Filter, Metric, Range } from './types'
+import { CLIENTS, type Fact, type Filter, type Metric, type Range } from './types'
 
 export const months = [
   '一月',
@@ -109,7 +109,12 @@ export const metrics: Record<Metric, string> = {
   minutes: '活跃时长',
   prompts: 'Prompt 条数',
 }
-export const labels: Record<string, string> = { Codex: 'Codex', Antigravity: 'Antigravity', all: '全部客户端' }
+export const labels: Record<string, string> = {
+  all: '全部客户端',
+  desktop: '全部桌面端',
+  cli: '全部 CLI',
+  ...Object.fromEntries(CLIENTS.map((c) => [c, c.endsWith(' CLI') || c.includes(' · ') ? c : c + ' 桌面端'])),
+}
 export const fmtModel = (name: string) =>
   name
     .replace(/^gpt-/i, 'GPT-')
@@ -117,13 +122,18 @@ export const fmtModel = (name: string) =>
     .replace(/^claude-/i, 'Claude ')
     .replace(/-(high|xhigh|medium|low)$/i, ' · $1')
 export const cleanModel = (f: Fact) => f.model || '未知模型'
-export const key = (e: Fact) => e.client + '|' + e.thread
+export const key = (e: Fact) => e.client.replace(/( CLI| · 未知端)$/, '') + '|' + e.thread
 const turnKey = (e: Fact) => key(e) + '|' + e.turn
 
 export function filterFacts(events: Fact[], filter: Filter, range?: Range) {
   const start = range ? +new Date(range.from + 'T00:00:00') : -Infinity
   const end = range ? +new Date(shift(range.to, 1) + 'T00:00:00') : Infinity
-  return events.filter((e) => (filter === 'all' || filter === e.client) && e.at >= start && e.at < end)
+  return events.filter((e) => {
+    if (e.at < start || e.at >= end) return false
+    if (filter === 'cli') return e.client.endsWith(' CLI')
+    if (filter === 'desktop') return !e.client.endsWith(' CLI') && !e.client.includes(' · ')
+    return filter === 'all' || filter === e.client
+  })
 }
 export function group<T>(arr: T[], by: (x: T) => string) {
   const map = new Map<string, T[]>()

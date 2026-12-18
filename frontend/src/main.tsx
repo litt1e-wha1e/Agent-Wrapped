@@ -127,6 +127,11 @@ function App() {
   const needsReport = showFilter && page !== 'wrapped'
   const showCalendar = page === 'overview' || page === 'activity'
   const [calendarFor] = useState(createCalendar)
+  const clientItems = useMemo(() => {
+    const available = new Set(snap.events.map((event) => event.client))
+    const clients = CLIENTS.filter((c) => !c.includes(' · ') || available.has(c) || filter === c)
+    return ['all', 'desktop', 'cli', ...clients].map((v) => ({ value: v, label: labels[v] }))
+  }, [snap.events, filter])
   const filtered = useMemo(
     () => (!showFilter || filter === 'all' ? snap.events : filterFacts(snap.events, filter)),
     [snap.events, filter, showFilter],
@@ -496,7 +501,7 @@ function App() {
                     title="选择客户端"
                     label={labels[filter]}
                     value={filter}
-                    items={['all', ...CLIENTS].map((v) => ({ value: v, label: labels[v] }))}
+                    items={clientItems}
                     leading={<Layers size={16} />}
                     change={(v) => setFilter(v as Filter)}
                   />
@@ -555,7 +560,7 @@ function App() {
                 <p>
                   {progress
                     ? progress.name + '　' + progress.done + ' / ' + progress.total
-                    : '查找 Codex 和 Antigravity 的会话…'}
+                    : '查找 Codex、Antigravity 和 Claude Code 的本地会话…'}
                 </p>
               </div>
               <div className="skel" />
@@ -601,7 +606,7 @@ function App() {
                   custom={range}
                   today={today}
                   save={save}
-                  client={filter === 'all' ? '全部客户端' : filter}
+                  client={labels[filter]}
                 />
               )}
               {page === 'settings' && (
@@ -681,7 +686,7 @@ function PanelMessage() {
     <div className="emptyIntro">
       <h2>本机读取，随时可控</h2>
       <p>
-        应用查找 Codex 的会话与归档、Antigravity 的对话数据库和日志。如果你使用了其他目录，可以在设置里手动指定。
+        自动查找 Codex、Antigravity 和 Claude Code 桌面端与 CLI 的本机历史。你也可以在设置中指定记录目录。
       </p>
       <p>聊天正文不会离开本机。只有数字摘要会进入本地缓存。</p>
     </div>

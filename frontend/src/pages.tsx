@@ -29,6 +29,7 @@ import {
   awards,
   delay,
   fmtModel,
+  labels,
   nf,
   pad,
   percent,
@@ -318,7 +319,9 @@ export function Models({ data }: { data: Report }) {
                           >
                             <ChevronRight size={14} />
                             <Dot color={palette[ix % palette.length]} />
-                            <strong title={m.name}>{fmtModel(m.name)}</strong>
+                            <strong title={m.name}>
+                              {kind === 'client' ? labels[m.name] || m.name : fmtModel(m.name)}
+                            </strong>
                           </button>
                         </td>
                         <td>
@@ -329,7 +332,9 @@ export function Models({ data }: { data: Report }) {
                         <td>{nf(m.output)}</td>
                         <td>{m.replies ? nf(m.avgReply) : '—'}</td>
                         <td title={m.latencies + ' 轮可测量'}>{delay(m.wait)}</td>
-                        <td title={m.known ? nf(m.tokens) : '没有用量记录'}>{m.known ? short(m.tokens) : '—'}</td>
+                        <td title={m.known ? nf(m.tokens) : '没有用量记录'}>
+                          {m.known ? short(m.tokens) : '—'}
+                        </td>
                       </tr>
                       {open && (
                         <tr className="moreRow">

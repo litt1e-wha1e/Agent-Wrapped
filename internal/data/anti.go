@@ -14,19 +14,46 @@ import (
 
 type AntiAdapter struct{}
 
-// AntiRoots returns directories containing both brain and conversations.
-func AntiRoots(cfg Settings) []string {
+type antiOrigin struct {
+	path, channel string
+}
+
+func antiOrigins(cfg Settings) []antiOrigin {
 	if !cfg.Antigravity {
 		return nil
 	}
-	roots := []string{homeRoot(".gemini/antigravity"), homeRoot(".gemini/antigravity-ide")}
-	if cfg.AntiPath != "" {
-		roots = []string{cfg.AntiPath}
-	}
-	for i, root := range roots {
-		if base := filepath.Base(root); base == "conversations" || base == "brain" {
-			roots[i] = filepath.Dir(root)
+	if cfg.AntiPath == "" && cfg.AntiCLIPath == "" {
+		return []antiOrigin{
+			{homeRoot(".gemini/antigravity"), Anti},
+			{homeRoot(".gemini/antigravity-ide"), Anti},
+			{homeRoot(".gemini/antigravity-cli"), AntiCLI},
 		}
+	}
+	// An explicit selection is a scope restriction. Never add a default
+	// directory to a custom selection, even when one field is left blank.
+	var roots []antiOrigin
+	for _, v := range []antiOrigin{{cfg.AntiPath, Anti}, {cfg.AntiCLIPath, AntiCLI}} {
+		if v.path == "" {
+			continue
+		}
+		v.path = filepath.Clean(v.path)
+		if base := filepath.Base(v.path); base == "conversations" || base == "brain" {
+			v.path = filepath.Dir(v.path)
+		}
+		if len(roots) > 0 && pathKey(v.path) == pathKey(roots[0].path) {
+			roots[0].channel = AntiUnknown
+			continue
+		}
+		roots = append(roots, v)
+	}
+	return roots
+}
+
+// AntiRoots provides the same directory set to discovery and live watches.
+func AntiRoots(cfg Settings) []string {
+	var roots []string
+	for _, v := range antiOrigins(cfg) {
+		roots = append(roots, v.path)
 	}
 	return roots
 }
@@ -34,9 +61,9 @@ func AntiRoots(cfg Settings) []string {
 func (AntiAdapter) Discover(cfg Settings) (Source, []Input) {
 	s := Source{Name: Anti, Enabled: cfg.Antigravity}
 	m := map[string]Input{}
-	for _, root := range AntiRoots(cfg) {
+	for _, root := range antiOrigins(cfg) {
 		for _, sub := range []string{"brain", "conversations"} {
-			base := filepath.Join(root, sub)
+			base := filepath.Join(root.path, sub)
 			entries, e := os.ReadDir(base)
 			if e != nil {
 				if !os.IsNotExist(e) {
@@ -60,10 +87,16 @@ func (AntiAdapter) Discover(cfg Settings) (Source, []Input) {
 				} else if !entry.IsDir() {
 					continue
 				}
-				key := hash(Anti + "|" + id)
+				// Keep independently growing App and CLI files in separate
+				// cache entries, but retain a shared original conversation ID.
+				key := hash(Anti+"|"+id) + "." + hash(root.channel)
 				v := m[key]
 				v.ID = key
 				v.Client = Anti
+				v.Channel = root.channel
+				if v.Channel == Anti {
+					v.Priority = 1 // Prefer the original over a CLI /resume copy.
+				}
 				if sub == "brain" {
 					logs := filepath.Join(path, ".system_generated", "logs")
 					full, short := filepath.Join(logs, "transcript_full.jsonl"), filepath.Join(logs, "transcript.jsonl")
@@ -134,11 +167,17 @@ func readTranscript(ctx context.Context, path string) (map[int]step, int, error)
 		return t == "" || t == "USER_INPUT" || t == "PLANNER_RESPONSE"
 	}, func(n int, r gjson.Result) error {
 		idx := r.Get("step_index")
-		if idx.Type != gjson.Number || idx.Int() < 0 {
+		index, err := strconv.ParseUint(idx.Raw, 10, 31)
+		if idx.Type != gjson.Number || err != nil {
 			bad++
 			return nil
 		}
-		s := step{index: int(idx.Int()), at: timestamp(r.Get("created_at").Str)}
+		s := step{index: int(index), at: timestamp(r.Get("created_at").Str)}
+		if r.Get("type").Str == "USER_INPUT" {
+			// A missing/corrupt prompt must not attach the next reply to
+			// the previous user. A valid SQLite copy may replace this marker.
+			items[s.index] = step{index: s.index, excluded: true, unknown: true}
+		}
 		source := r.Get("source").Str
 		content := r.Get("content")
 		if content.Exists() && content.Type != gjson.String && content.Type != gjson.Null {
@@ -169,11 +208,20 @@ func readTranscript(ctx context.Context, path string) (map[int]step, int, error)
 			}
 			s.model = safeModel(r.Get("model").Str)
 			s.body = content.Str
-			input, output := r.Get("input_tokens"), r.Get("output_tokens")
-			if input.Type == gjson.Number && output.Type == gjson.Number {
-				token := input.Int() + output.Int() + r.Get("cache_read_tokens").Int() + r.Get("cache_write_tokens").Int()
-				if token >= 0 && token < 1<<42 {
-					s.tokens = &token
+			if r.Get("input_tokens").Exists() && r.Get("output_tokens").Exists() {
+				var total int64
+				s.tokens = &total
+				for _, field := range []string{"input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"} {
+					v := r.Get(field)
+					if !v.Exists() {
+						continue
+					}
+					n, err := strconv.ParseUint(v.Raw, 10, 36)
+					if v.Type != gjson.Number || err != nil {
+						s.tokens = nil
+						break
+					}
+					total += int64(n)
 				}
 			}
 		default:
@@ -188,15 +236,45 @@ func readTranscript(ctx context.Context, path string) (map[int]step, int, error)
 	})
 	return items, bad + missing, lerr
 }
+
+// Union the available steps by index. Some agy releases omit the model
+// and usage in JSONL even though gen_metadata describes those same steps.
+func supplementAnti(items, extra map[int]step) bool {
+	added := false
+	for i, row := range extra {
+		current, ok := items[i]
+		switch {
+		case !ok || current.excluded && current.unknown || row.excluded && !row.unknown:
+			items[i] = row
+			added = true
+		case !current.excluded && !row.excluded && !current.user && !row.user && current.at == row.at:
+			if current.model == "" {
+				current.model = row.model
+			}
+			if current.tokens == nil {
+				current.tokens = row.tokens
+			}
+			items[i] = current
+		}
+	}
+	return added
+}
+
 func antiFacts(items map[int]step, in Input, out *Result) {
 	order := make([]int, 0, len(items))
 	for k := range items {
 		order = append(order, k)
 	}
 	sort.Ints(order)
+	thread, _, _ := strings.Cut(in.ID, ".")
+	if in.Channel == "" || in.Channel == AntiUnknown {
+		in.Channel = AntiUnknown
+		out.Limited = true
+	}
 	var turnID string
+	var pair string
 	var first = -1
-	for _, i := range order {
+	for pos, i := range order {
 		it := items[i]
 		if it.excluded {
 			// Subsequent model steps in an implicit task must not be
@@ -204,15 +282,18 @@ func antiFacts(items map[int]step, in Input, out *Result) {
 			first = -1
 			continue
 		}
-		idx := in.ID + ":" + strconv.Itoa(i)
+		idx := thread + ":" + strconv.Itoa(i)
 		if it.user {
+			if in.Channel != AntiUnknown {
+				pair = antiPairKey(it, items, order[pos+1:])
+			}
 			turnID = hash(idx)
 			f := message(it.at, "prompt", it.body, idx+":user", "")
-			f.Thread = in.ID
-			f.Client = Anti
+			f.Thread = thread
+			f.Client = in.Channel
 			f.Turn = turnID
 			first = len(out.Events)
-			out.Events = append(out.Events, f)
+			out.Events = append(out.Events, it.identify(f, pair))
 			continue
 		}
 		if first < 0 {
@@ -226,14 +307,15 @@ func antiFacts(items map[int]step, in Input, out *Result) {
 		}
 		if strings.TrimSpace(it.body) != "" {
 			f := message(it.at, "reply", it.body, idx+":ai", "")
-			f.Thread = in.ID
-			f.Client = Anti
+			f.Thread = thread
+			f.Client = in.Channel
 			f.Turn = turnID
 			f.Model = it.model
-			out.Events = append(out.Events, f)
+			out.Events = append(out.Events, it.identify(f, pair))
 		}
 		if it.tokens != nil {
-			out.Events = append(out.Events, Fact{Kind: "usage", At: it.at, Tokens: it.tokens, Thread: in.ID, Client: Anti, Turn: turnID, ID: hash(idx + ":usage"), Model: it.model})
+			f := Fact{Kind: "usage", At: it.at, Tokens: it.tokens, Thread: thread, Client: in.Channel, Turn: turnID, ID: hash(idx + ":usage"), Model: it.model}
+			out.Events = append(out.Events, it.identify(f, pair))
 		}
 	}
 	for _, e := range out.Events {
@@ -258,7 +340,7 @@ func (AntiAdapter) Parse(ctx context.Context, in Input) (Result, error) {
 		if e != nil {
 			check = nil
 		}
-		rows, lost, err := readSteps(ctx, in.DB, check, &out)
+		rows, lost, err := readSteps(ctx, in.DB, check, &out, &in.Channel)
 		if err == errSkip {
 			return Result{Filtered: true}, nil
 		}
@@ -269,10 +351,8 @@ func (AntiAdapter) Parse(ctx context.Context, in Input) (Result, error) {
 				items = rows
 				out.Lost = lost
 			} else {
-				for i, r := range rows {
-					if _, ok := items[i]; !ok {
-						items[i] = r
-					}
+				if supplementAnti(items, rows) || lost > 0 {
+					out.Limited = true
 				}
 			}
 			e = nil
@@ -284,6 +364,13 @@ func (AntiAdapter) Parse(ctx context.Context, in Input) (Result, error) {
 	if (e != nil || len(items) == 0) && in.Transcript != "" {
 		items, out.Lost, e = readTranscript(ctx, in.Transcript)
 		out.Limited = true
+	} else if in.Channel == AntiCLI && in.Transcript != "" && in.Transcript != in.Full {
+		// agy rewrites both projections at checkpoints. The shorter-named
+		// log can retain intact earlier steps missing from the full log.
+		other, lost, err := readTranscript(ctx, in.Transcript)
+		if err == nil && (supplementAnti(items, other) || lost > 0) {
+			out.Limited = true
+		}
 	}
 	if len(items) == 0 && in.Legacy != "" {
 		out.Encrypted = true

@@ -10,7 +10,7 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// Only active plain Codex streams can be tailed. Limit both the number of
+// Only active plain JSONL streams can be tailed. Limit both the number of
 // decoders and their retained turn state; giant sessions remain readable by
 // falling back to a normal group parse. No file is held open between batches.
 const (
@@ -19,9 +19,15 @@ const (
 	maxRetainedFacts = 4096
 )
 
-type codexTails map[string]*codexTail
-type codexTail struct {
-	decoder  *codexDecoder
+type streamDecoder interface {
+	visit(int, gjson.Result) error
+	finish(int, error) (Result, error)
+	retainable() bool
+}
+
+type jsonlTails map[string]*jsonlTail
+type jsonlTail struct {
+	decoder  streamDecoder
 	file     os.FileInfo
 	lines    int
 	edge     [sha256.Size]byte
@@ -64,7 +70,7 @@ func edgeSignature(f *os.File, size int64) ([sha256.Size]byte, bool) {
 	return sha256.Sum256(buf[:n]), buf[n-1] == '\n'
 }
 
-func (c *codexTail) canResume(f *os.File, info os.FileInfo) bool {
+func (c *jsonlTail) canResume(f *os.File, info os.FileInfo) bool {
 	if c == nil || info.Size() <= c.file.Size() || !os.SameFile(c.file, info) {
 		return false
 	}
@@ -72,7 +78,7 @@ func (c *codexTail) canResume(f *os.File, info os.FileInfo) bool {
 	return ok && sig == c.edge
 }
 
-func (tails codexTails) parse(ctx context.Context, in Input) (Result, error) {
+func (tails jsonlTails) parse(ctx context.Context, in Input) (Result, error) {
 	f, err := os.Open(in.File)
 	if err != nil {
 		return Result{}, err
@@ -86,16 +92,22 @@ func (tails codexTails) parse(ctx context.Context, in Input) (Result, error) {
 	// A cancelled/failed read must never leave a half-mutated decoder reusable.
 	delete(tails, in.ID)
 	offset := int64(0)
+	accept := acceptCodex
+	if in.Client == Claude {
+		accept = acceptClaude
+	}
 	if c.canResume(f, info) {
 		offset = c.file.Size()
+	} else if in.Client == Claude {
+		c = &jsonlTail{decoder: newClaudeDecoder(in.ID)}
 	} else {
-		c = &codexTail{decoder: newCodexDecoder(in.ID)}
+		c = &jsonlTail{decoder: newCodexDecoder(in.ID)}
 	}
 	// Freeze the initial length so a concurrent append is handled exactly once
 	// by the next batch. A partial last line is never a resumable checkpoint.
 	reader := io.NewSectionReader(f, offset, info.Size()-offset)
 	visited := false
-	lost, readErr := readLines(ctx, reader, &c.lines, acceptCodex, func(n int, row gjson.Result) error {
+	lost, readErr := readLines(ctx, reader, &c.lines, accept, func(n int, row gjson.Result) error {
 		visited = true
 		return c.decoder.visit(n, row)
 	})

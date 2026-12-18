@@ -12,8 +12,10 @@ jobs:
     uses: ./.github/workflows/windows.yml
   macos:
     uses: ./.github/workflows/macos.yml
+  linux:
+    uses: ./.github/workflows/linux.yml
   publish:
-    needs: [windows, macos]
+    needs: [windows, macos, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -27,6 +29,10 @@ jobs:
         with:
           name: Agent-Wrapped-Windows-x64
           path: win
+      - uses: actions/download-artifact@v4
+        with:
+          name: Agent-Wrapped-Linux-x64
+          path: linux
       - name: Package only tested artifacts and licenses
         shell: bash
         run: |
@@ -34,12 +40,13 @@ jobs:
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version="${GITHUB_REF_NAME#v}"
           mkdir release
+          cp "linux/Agent-Wrapped-$version-Linux-x64.deb" "linux/Agent-Wrapped-$version-Linux-x64.tar.gz" release/
           cp "mac/Agent-Wrapped-$version-macOS-Universal.dmg" release/
           cp "win/dist/Agent-Wrapped-Setup-$version-x64.exe" release/
           zip -j -X "release/Agent-Wrapped-Portable-$version-x64.zip" win/dist/AgentWrapped.exe win/LICENSE win/THIRD_PARTY_NOTICES.txt
           cd release
           unzip -t ./*.zip
-          sha256sum ./*.dmg ./*.exe ./*.zip | sed 's|  \./|  |' > SHA256SUMS.txt
+          sha256sum ./*.dmg ./*.exe ./*.zip ./*.deb ./*.tar.gz | sed 's|  \./|  |' > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - name: Publish release for the verified tag
         env:
@@ -55,14 +62,16 @@ jobs:
           - [macOS 通用版（DMG）]($base/Agent-Wrapped-$version-macOS-Universal.dmg) 适用于 Apple 芯片和 Intel Mac。打开磁盘映像，将应用拖入 Applications，然后从“应用程序”打开。
           - [Windows x64 安装版（EXE）]($base/Agent-Wrapped-Setup-$version-x64.exe) 双击安装，之后从开始菜单打开。
           - [Windows x64 免安装版（ZIP）]($base/Agent-Wrapped-Portable-$version-x64.zip) 解压后运行 AgentWrapped.exe。
+          - [Linux x64 安装版（DEB）]($base/Agent-Wrapped-$version-Linux-x64.deb) 适用于 Ubuntu 24.04，使用 apt 安装本地文件。
+          - [Linux x64 免安装版（tar.gz）]($base/Agent-Wrapped-$version-Linux-x64.tar.gz) 解压后运行 agent-wrapped，需要 GTK 3、WebKitGTK 4.1 和兼容的 glibc。
           - [SHA-256 校验文件]($base/SHA256SUMS.txt)
 
-          支持 Codex 与 Antigravity 本地历史、实时更新、模型用量、活动日历和分享海报。Mac 上使用 ⌘R 刷新，⌘1–7 切换页面，⌘, 进入设置。打开“关闭到菜单栏”可在关闭窗口后继续统计，⌘Q 完全退出。
+          支持 Codex、Antigravity（agy）和 Claude Code 的桌面端与交互式 CLI 本地记录。可筛选桌面端或 CLI，查看模型、活动日历和分享海报。Claude Code 桌面端限本地 Code 会话。缺少来源标记时会归入未知端，加密或仅在云端的记录无法读取。Mac 上使用 ⌘R 刷新，⌘1–7 切换页面，⌘, 进入设置。打开“关闭到菜单栏”可在关闭窗口后继续统计，⌘Q 完全退出。
 
           macOS 最低目标为 13，使用系统 WebKit。应用采用临时签名，未使用 Developer ID 签名或经 Apple 公证，系统可能阻止首次打开。请参阅 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。Windows 版本未签名，需要 WebView2。
 
           [使用说明]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#readme) · [更新记录]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)
           EOF
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Agent Wrapped $GITHUB_REF_NAME · macOS & Windows" --notes-file notes.md \
-            release/*.dmg release/*.exe release/*.zip release/SHA256SUMS.txt
+            --title "Agent Wrapped $GITHUB_REF_NAME · Linux, macOS & Windows" --notes-file notes.md \
+            release/*.dmg release/*.exe release/*.zip release/*.deb release/*.tar.gz release/SHA256SUMS.txt

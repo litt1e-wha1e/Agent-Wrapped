@@ -49,7 +49,7 @@ func TestLiveTailMatchesColdReplay(t *testing.T) {
 	write(t, p, line("session_meta", meta))
 	s := testStore(t, Settings{Auto: -1, Codex: true, CodexPath: dir})
 	watchBatch(t, s, true)
-	var decoder *codexDecoder
+	var decoder streamDecoder
 	push := func(change bool, raw string) {
 		t.Helper()
 		appendLog(t, p, raw)
@@ -96,7 +96,7 @@ func TestLiveTailMatchesColdReplay(t *testing.T) {
 	if prompts != 3 || outputs != 2 || tokens != 41 {
 		t.Fatalf("unexpected counts %d,%d,%d", prompts, outputs, tokens)
 	}
-	for _, r := range decoder.order {
+	for _, r := range decoder.(*codexDecoder).order {
 		if strings.Contains(fmt.Sprintf("%+v", r), phrase) {
 			t.Fatal("raw user input retained in tail state")
 		}
@@ -220,7 +220,7 @@ func BenchmarkCodexLiveAppend(b *testing.B) {
 			}
 			parse := (CodexAdapter{}).Parse
 			if method == "tail" {
-				parse = make(codexTails).parse
+				parse = make(jsonlTails).parse
 			}
 			ctx := context.Background()
 			if _, err := parse(ctx, in); err != nil {

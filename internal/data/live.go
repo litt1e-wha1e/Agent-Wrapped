@@ -18,7 +18,7 @@ type liveIndex struct {
 	jobs    []*job
 	byPath  map[string]int
 	byID    map[string]int
-	tails   codexTails
+	tails   jsonlTails
 }
 
 func pathKey(path string) string {
@@ -35,7 +35,7 @@ func pathKey(path string) string {
 }
 
 func discoverIndex(cfg Settings) *liveIndex {
-	index := &liveIndex{byPath: make(map[string]int), byID: make(map[string]int), tails: make(codexTails)}
+	index := &liveIndex{byPath: make(map[string]int), byID: make(map[string]int), tails: make(jsonlTails)}
 	for i, a := range adapters() {
 		origin, files := a.Discover(cfg)
 		index.origins = append(index.origins, origin)

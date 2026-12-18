@@ -112,7 +112,7 @@ func best(rows [3][]Fact) []Fact {
 	}
 	return nil
 }
-func (t *turn) emit(res *Result, session, previous string) {
+func (t *turn) emit(res *Result, session, previous, channel string) {
 	if t.skip {
 		return
 	}
@@ -164,7 +164,7 @@ func (t *turn) emit(res *Result, session, previous string) {
 			if f.Model == "" {
 				f.Model = model
 			}
-			f.Client = Codex
+			f.Client = channel
 			f.Thread = session
 			f.Turn = tid
 			res.Events = append(res.Events, f)
@@ -270,7 +270,7 @@ type codexDecoder struct {
 	turns                                       map[string]*turn
 	order                                       []*turn
 	current                                     *turn
-	session, configModel                        string
+	session, configModel, channel               string
 	previousTotal                               int64
 	hasTotal, started, closed, hasMeta, limited bool
 	turnIndex, lost                             int
@@ -327,12 +327,23 @@ func (d *codexDecoder) visit(n int, r gjson.Result) error {
 			return errSkip
 		}
 		switch strings.ToLower(source.Str) {
-		case "vscode", "desktop", "codex_desktop", "appserver", "app_server":
-		case "", "unknown":
-			if origin != "" && !strings.Contains(origin, "desktop") && !strings.Contains(origin, "vscode") {
+		case "cli":
+			d.channel = CodexCLI
+		case "desktop", "codex_desktop":
+			d.channel = Codex
+		case "vscode", "appserver", "app_server", "", "unknown":
+			// The desktop app shares "vscode" with IDE integrations.
+			// Never use cli_version or the storage path as a CLI signal.
+			switch {
+			case strings.Contains(origin, "desktop"):
+				d.channel = Codex
+			case (source.Str == "" || source.Str == "unknown") && origin == "codex_cli_rs":
+				d.channel, d.limited = CodexCLI, true
+			case (source.Str == "" || source.Str == "unknown") && origin != "" && !strings.Contains(origin, "vscode"):
 				return errSkip
+			default:
+				d.channel, d.limited = CodexUnknown, true
 			}
-			d.limited = true
 		default:
 			return errSkip
 		}
@@ -534,7 +545,7 @@ func (d *codexDecoder) finish(lost int, err error) (Result, error) {
 	previous := ""
 	sessionKey := hash("codex:" + d.session)
 	for _, t := range d.order {
-		t.emit(&out, sessionKey, previous)
+		t.emit(&out, sessionKey, previous, d.channel)
 		if t.skip {
 			previous = ""
 		} else if !t.resume && len(best(t.prompts)) > 0 {

@@ -1,0 +1,49 @@
+name: Linux packages and desktop tests
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Build DEB and tar.gz, verify GTK desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install GTK, WebKit and test display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev desktop-file-utils xvfb xauth dbus-x11 fonts-noto-cjk
+      - name: Build, extract and launch packages
+        run: bash build/check-ci.sh build/linux.sh --self-test
+      - name: Verify package installation and removal
+        run: |
+          sudo apt-get install -y --no-install-recommends ./dist/*.deb
+          test -x /usr/bin/agent-wrapped
+          desktop-file-validate /usr/share/applications/agent-wrapped.desktop
+          sudo apt-get remove -y agent-wrapped
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Agent-Wrapped-Linux-x64
+          if-no-files-found: error
+          path: |
+            dist/*.deb
+            dist/*.tar.gz

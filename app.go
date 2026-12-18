@@ -65,8 +65,7 @@ func (a *App) Configure(cfg data.Settings) error {
 		return errors.New("请使用本机目录")
 	}
 	a.toTray.Store(cfg.Tray)
-	sourcesChanged := previous.Codex != cfg.Codex || previous.CodexPath != cfg.CodexPath ||
-		previous.Antigravity != cfg.Antigravity || previous.AntiPath != cfg.AntiPath
+	sourcesChanged := cfg.SourcesChanged(previous)
 	if sourcesChanged {
 		a.rememberLocked(data.Snapshot{Settings: cfg, Events: []data.Fact{}, Sources: []data.Source{}})
 	} else {

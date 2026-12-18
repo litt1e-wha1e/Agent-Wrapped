@@ -32,10 +32,11 @@ func roots(cfg data.Settings) []target {
 			return
 		}
 		k := strings.ToLower(abs)
-		if runtime.GOOS == "darwin" {
-			// Distinct APFS volumes can be case-sensitive.
+		if runtime.GOOS != "windows" {
+			// Unix volumes may be case-sensitive.
 			k = abs
 		}
+		k = kind + "\x00" + k
 		if !seen[k] {
 			out = append(out, target{abs, kind})
 			seen[k] = true
@@ -49,6 +50,9 @@ func roots(cfg data.Settings) []target {
 			add(filepath.Join(root, "sessions"), "codex")
 			add(filepath.Join(root, "archived_sessions"), "codex")
 		}
+	}
+	for _, root := range data.ClaudeRoots(cfg) {
+		add(root, "claude")
 	}
 	for _, root := range data.AntiRoots(cfg) {
 		add(filepath.Join(root, "brain"), "brain")
@@ -65,6 +69,9 @@ func (t target) matches(rel string) bool {
 	switch t.kind {
 	case "codex":
 		return strings.HasSuffix(name, ".jsonl") || strings.HasSuffix(name, ".jsonl.zst")
+	case "claude":
+		_, leaf, ok := strings.Cut(name, "/")
+		return ok && !strings.Contains(leaf, "/") && !strings.HasPrefix(leaf, "agent-") && strings.HasSuffix(leaf, ".jsonl")
 	case "db":
 		if strings.Contains(name, "/") {
 			return false

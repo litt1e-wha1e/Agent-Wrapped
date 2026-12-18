@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           test "$(uname -m)" = arm64
-          bash build/macos/check-ci.sh build/macos.sh --self-test
+          bash build/check-ci.sh build/macos.sh --self-test
       - uses: actions/upload-artifact@v4
         with:
           name: Agent-Wrapped-macOS-Universal
@@ -55,4 +55,4 @@ jobs:
         shell: bash
         run: |
           test "$(uname -m)" = x86_64
-          bash build/macos/check-ci.sh build/macos/test.sh dist/*.dmg
+          bash build/check-ci.sh build/macos/test.sh dist/*.dmg

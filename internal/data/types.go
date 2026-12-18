@@ -17,13 +17,36 @@ import (
 )
 
 const (
-	Codex = "Codex"
-	Anti  = "Antigravity"
+	Codex         = "Codex"
+	Anti          = "Antigravity"
+	CodexCLI      = "Codex CLI"
+	CodexUnknown  = "Codex · 未知端"
+	AntiCLI       = "Antigravity CLI"
+	AntiUnknown   = "Antigravity · 未知端"
+	Claude        = "Claude Code"
+	ClaudeCLI     = "Claude Code CLI"
+	ClaudeUnknown = "Claude Code · 未知端"
 )
+
+// A session can be resumed in a different client of the same product.
+func family(channel string) string {
+	switch channel {
+	case CodexCLI, CodexUnknown:
+		return Codex
+	case AntiCLI, AntiUnknown:
+		return Anti
+	case ClaudeCLI, ClaudeUnknown:
+		return Claude
+	}
+	return channel
+}
 
 type Settings struct {
 	Codex       bool   `json:"codex"`
 	Antigravity bool   `json:"antigravity"`
+	Claude      bool   `json:"claude"`
+	ClaudePath  string `json:"claudePath"`
+	AntiCLIPath string `json:"antiCLIPath"`
 	CodexPath   string `json:"codexPath"`
 	AntiPath    string `json:"antiPath"`
 	Tray        bool   `json:"tray"`
@@ -31,7 +54,13 @@ type Settings struct {
 }
 
 // Auto is -1 for event-driven refresh, 0 for manual refresh or an interval in minutes.
-func Defaults() Settings { return Settings{Codex: true, Antigravity: true, Auto: -1} }
+func Defaults() Settings { return Settings{Codex: true, Antigravity: true, Claude: true, Auto: -1} }
+
+// SourcesChanged excludes unrelated display and refresh settings.
+func (s Settings) SourcesChanged(other Settings) bool {
+	s.Auto, s.Tray = other.Auto, other.Tray
+	return s != other
+}
 
 type Fact struct {
 	At     int64          `json:"at"`
@@ -83,15 +112,15 @@ type Result struct {
 	Lost      int    `json:"lost,omitempty"`
 }
 type Input struct {
-	ID, Client, File, DB, Full, Transcript, Legacy string
-	Priority                                       int
+	ID, Client, Channel, File, DB, Full, Transcript, Legacy string
+	Priority                                                int
 }
 type Adapter interface {
 	Discover(Settings) (Source, []Input)
 	Parse(context.Context, Input) (Result, error)
 }
 
-func adapters() []Adapter    { return []Adapter{CodexAdapter{}, AntiAdapter{}} }
+func adapters() []Adapter    { return []Adapter{CodexAdapter{}, AntiAdapter{}, ClaudeAdapter{}} }
 func hash(s string) string   { b := sha256.Sum256([]byte(s)); return hex.EncodeToString(b[:12]) }
 func validTime(t int64) bool { return t >= 946684800000 && t < 4102444800000 }
 func timestamp(s string) int64 {

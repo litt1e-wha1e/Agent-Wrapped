@@ -14,7 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// The wire paths refer to the documented findings in docs/RESEARCH.md.
+// The wire paths refer to the documented findings in docs/ANTIGRAVITY.md.
 // Unknown fields are skipped. In particular, never recursively look for a
 // plausible string in arbitrary serialized data.
 type proto []byte
@@ -97,7 +97,12 @@ func (p proto) num(k int) (uint64, bool) {
 	return value, found
 }
 func parseStep(idx, kind int, p proto) (step, bool) {
-	t := p.sub(5, 1)
+	meta := p.sub(5)
+	if source, ok := meta.num(3); ok && (kind == 14 && source != 4 || kind == 15 && source != 2) {
+		// A USER_IMPLICIT or SYSTEM step is also a hard turn boundary.
+		return step{index: idx, excluded: true}, true
+	}
+	t := meta.sub(1)
 	sec, ok := t.num(1)
 	ns, _ := t.num(2)
 	if !ok || ns >= 1e9 || sec >= 4102444800 {
@@ -183,7 +188,7 @@ func applyGeneration(items map[int]step, idx int, p proto) {
 	write, _ := u.num(4)
 	read, _ := u.num(5)
 	for _, s := range steps {
-		if m, found := items[s]; found && !m.user {
+		if m, found := items[s]; found && !m.user && !m.excluded {
 			m.model = model
 			if iok && ook && input < 1<<36 && output < 1<<36 && write < 1<<36 && read < 1<<36 {
 				n := int64(input + output + write + read)
@@ -204,7 +209,7 @@ func sqliteURI(path string) string {
 	}
 	return (&url.URL{Scheme: "file", Path: path}).String()
 }
-func readSteps(ctx context.Context, path string, existing map[int]step, out *Result) (map[int]step, int, error) {
+func readSteps(ctx context.Context, path string, existing map[int]step, out *Result, channel *string) (map[int]step, int, error) {
 	db, err := sql.Open("sqlite", sqliteURI(path)+"?mode=ro&immutable=1&_pragma=query_only(1)&_pragma=trusted_schema(0)")
 	if err != nil {
 		return nil, 0, err
@@ -220,21 +225,57 @@ func readSteps(ctx context.Context, path string, existing map[int]step, out *Res
 	var kind, source int
 	if db.QueryRowContext(ctx, "SELECT trajectory_type,source FROM trajectory_meta LIMIT 1").Scan(&kind, &source) != nil {
 		out.Limited = true
-	} else if kind != 4 || source != 1 {
+	} else if kind != 4 {
 		return nil, 0, errSkip
+	} else {
+		// CortexTrajectorySource refers to the producer of the trajectory.
+		// Do not classify an SDK, replay or subagent as a CLI conversation.
+		switch source {
+		case 1:
+			*channel = Anti
+		case 17:
+			*channel = AntiCLI
+		case 0:
+			out.Limited = true
+		default:
+			return nil, 0, errSkip
+		}
 	}
-	// Check ownership even when transcript_full is present. On an active
-	// conversation the DB can already contain a newly committed step.
+	var trajectory []byte
+	if db.QueryRowContext(ctx, "SELECT data FROM trajectory_metadata_blob LIMIT 1").Scan(&trajectory) == nil {
+		if depth, ok := proto(trajectory).num(17); ok && depth > 0 {
+			return nil, 0, errSkip
+		}
+	}
+	// A checkpoint can truncate the beginning of even a "full" transcript.
+	// Match its coverage and usage, not only the last step index.
 	if len(existing) > 0 && out.Lost == 0 {
-		var last sql.NullInt64
-		if err := db.QueryRowContext(ctx, "SELECT MAX(idx) FROM steps WHERE step_type IN (14,15)").Scan(&last); err == nil {
-			newest := -1
-			for idx := range existing {
-				newest = max(newest, idx)
+		covered, complete := true, true
+		for _, s := range existing {
+			if !s.user && !s.excluded && (s.tokens == nil || s.model == "") {
+				complete = false
+				break
 			}
-			if !last.Valid || int64(newest) >= last.Int64 {
+		}
+		indices, err := db.QueryContext(ctx, "SELECT idx FROM steps WHERE step_type IN (14,15)")
+		if err == nil {
+			for indices.Next() {
+				var idx int
+				if indices.Scan(&idx) != nil {
+					covered = false
+					break
+				}
+				if _, ok := existing[idx]; !ok {
+					covered = false
+					break
+				}
+			}
+			indices.Close()
+			if covered && complete && indices.Err() == nil {
 				return nil, 0, nil
 			}
+		}
+		if !covered {
 			out.Limited = true
 		}
 	}

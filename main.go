@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wr "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -21,6 +22,9 @@ import (
 
 //go:embed all:frontend/dist
 var web embed.FS
+
+//go:embed build/macos/AppIcon.png
+var appIconPNG []byte
 
 type App struct {
 	live     liveState
@@ -67,6 +71,10 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	if runtime.GOOS != "darwin" && !a.quitting.Load() && a.tray.available.Load() && a.toTray.Load() {
 		a.inTray.Store(true)
 		wr.WindowHide(ctx)
+		// The StatusNotifier host may have exited while GTK hid the window.
+		if runtime.GOOS == "linux" && !a.tray.available.Load() {
+			go a.show()
+		}
 		return true
 	}
 	a.quitting.Store(true)
@@ -86,8 +94,8 @@ func (a *App) shutdown(_ context.Context) {
 }
 func launch(testing bool) error {
 	user, err := os.UserCacheDir()
-	if runtime.GOOS == "darwin" {
-		// macOS can purge Library/Caches. Keep preferences in Application Support.
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		// Keep preferences outside purgeable cache directories.
 		user, err = os.UserConfigDir()
 	}
 	if err != nil {
@@ -140,6 +148,7 @@ func launch(testing bool) error {
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) { app.show() },
 		},
 		DragAndDrop: &options.DragAndDrop{DisableWebViewDrop: true},
+		Linux:       &linux.Options{ProgramName: "agent-wrapped", WebviewGpuPolicy: linux.WebviewGpuPolicyNever, Icon: appIconPNG},
 		Mac: &mac.Options{
 			About:       &mac.AboutInfo{Title: "Agent Wrapped", Message: "本机 AI 使用统计与个人回顾\nMIT License · Agent Wrapped contributors"},
 			DisableZoom: true,
@@ -157,8 +166,8 @@ func launch(testing bool) error {
 	}
 	if test != nil {
 		// WebKit may suspend timers in a hidden WKWebView. The isolated
-		// macOS smoke test uses a visible window in the runner's GUI session.
-		opt.StartHidden = runtime.GOOS != "darwin"
+		// macOS and Linux smoke tests run in their own GUI sessions.
+		opt.StartHidden = runtime.GOOS == "windows"
 		opt.SingleInstanceLock = nil
 	}
 	if err := wails.Run(opt); err != nil {

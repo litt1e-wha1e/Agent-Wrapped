@@ -81,7 +81,7 @@ func (w *macWatch) event(name string, flags uint32) {
 	rel := name[len(prefix):]
 	if flags&directory != 0 {
 		// A populated directory may arrive with just one rename event.
-		if flags&move != 0 && (w.kind == "codex" || w.kind == "brain" &&
+		if flags&move != 0 && (w.kind == "codex" || w.kind == "claude" && !strings.Contains(rel, "/") || w.kind == "brain" &&
 			(!strings.Contains(rel, "/") || strings.HasSuffix(rel, "/.system_generated") ||
 				strings.HasSuffix(rel, "/.system_generated/logs"))) {
 			w.q.resync()

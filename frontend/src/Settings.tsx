@@ -2,9 +2,34 @@ import { FolderOpen, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { version } from '../package.json'
 import { Dialog, Dot, Menu, Panel, Seg } from './components'
-import { isMac, refreshShortcut, trayLabel } from './platform'
+import { isMac, isLinux, refreshShortcut, trayLabel } from './platform'
 import { nf } from './stats'
-import { CLIENTS, type Settings as Prefs, type Snapshot, type WatchStatus } from './types'
+import { type Settings as Prefs, type Snapshot, type WatchStatus } from './types'
+
+const sources = [
+  {
+    name: 'Codex',
+    toggle: 'codex',
+    paths: [['codexPath', 'CODEX_HOME 或 ~/.codex']],
+    hint: '选择包含 sessions 或 archived_sessions 的目录。',
+  },
+  {
+    name: 'Antigravity',
+    toggle: 'antigravity',
+    paths: [
+      ['antiPath', '~/.gemini/antigravity 和 antigravity-ide'],
+      ['antiCLIPath', '~/.gemini/antigravity-cli'],
+    ],
+    hint: '选择包含 brain 或 conversations 的目录。',
+  },
+  {
+    name: 'Claude Code',
+    toggle: 'claude',
+    paths: [['claudePath', 'CLAUDE_CONFIG_DIR、~/.claude 或 ~/.config/claude']],
+    hint: '选择 Claude 配置目录或其中的 projects 目录。',
+  },
+] as const
+type PathKey = (typeof sources)[number]['paths'][number][0]
 
 type Props = {
   snap: Snapshot
@@ -80,7 +105,7 @@ export function Settings({
 }: Props) {
   const [confirm, setConfirm] = useState(false)
   const cfg = snap.settings
-  async function select(path: 'codexPath' | 'antiPath') {
+  async function select(path: PathKey) {
     const folder = await window.go?.main.App.ChooseFolder()
     if (folder) await configure({ ...cfg, [path]: folder }, true)
   }
@@ -103,10 +128,9 @@ export function Settings({
           </button>
         }
       >
-        {CLIENTS.map((name, i) => {
+        {sources.map(({ name, toggle, paths, hint }) => {
           const s = snap.sources?.find((x) => x.name === name)
-          const toggle = i ? 'antigravity' : 'codex',
-            path = i ? 'antiPath' : 'codexPath'
+          const custom = paths.some(([key]) => cfg[key])
           const enabled = cfg[toggle],
             available = s?.found && enabled
           const partial = s && (s.failed || s.limited || s.lost || s.encrypted)
@@ -117,7 +141,9 @@ export function Settings({
                   <b>{name}</b>
                   <small className="flex">
                     <Dot
-                      color={!enabled ? 'var(--muted)' : !available || partial ? 'var(--orange)' : 'var(--mint)'}
+                      color={
+                        !enabled ? 'var(--muted)' : !available || partial ? 'var(--orange)' : 'var(--mint)'
+                      }
                     />
                     {!enabled
                       ? '已暂停'
@@ -137,37 +163,51 @@ export function Settings({
                   flip={() => configure({ ...cfg, [toggle]: !enabled }, true)}
                 />
               </div>
-              <div className="sourcePath">
-                <code title={cfg[path]}>
-                  {cfg[path] ||
-                    (i ? '自动 · ~/.gemini/antigravity 和 antigravity-ide' : '自动 · CODEX_HOME 或 ~/.codex')}
-                </code>
-                <div className="flex">
-                  {cfg[path] && (
+              {paths.map(([path, location]) => (
+                <div className="sourcePath" key={path}>
+                  <code title={cfg[path]}>
+                    {path === 'antiCLIPath' ? 'CLI' : path === 'antiPath' ? '桌面端' : '桌面端与 CLI'}
+                    {' · '}
+                    {cfg[path] || (custom ? '未指定，不读取' : '自动 · ' + location)}
+                  </code>
+                  <div className="flex">
+                    {cfg[path] && (
+                      <button
+                        className="textBtn"
+                        onClick={() => configure({ ...cfg, [path]: '' }, true)}
+                        disabled={busy || demo}
+                      >
+                        <RotateCcw size={14} />
+                        {paths.length === 1 ? '恢复默认' : '清除路径'}
+                      </button>
+                    )}
                     <button
-                      className="textBtn"
-                      onClick={() => configure({ ...cfg, [path]: '' }, true)}
-                      disabled={busy || demo}
+                      className="btn small"
+                      aria-label={
+                        '选择 ' +
+                        name +
+                        (path === 'antiCLIPath' ? ' CLI' : path === 'antiPath' ? ' 桌面端' : '') +
+                        ' 目录'
+                      }
+                      disabled={!enabled || busy || demo}
+                      onClick={() => select(path)}
                     >
-                      <RotateCcw size={14} />
-                      恢复默认
+                      <FolderOpen size={15} />
+                      选择目录
                     </button>
-                  )}
-                  <button className="btn small" disabled={!enabled || busy || demo} onClick={() => select(path)}>
-                    <FolderOpen size={15} />
-                    选择目录
-                  </button>
+                  </div>
                 </div>
-              </div>
+              ))}
+              {name === 'Antigravity' && custom && (
+                <p>自定义模式仅扫描已指定的目录。清除两条路径后恢复自动发现。</p>
+              )}
               <p>
                 {!enabled
                   ? '已停用此客户端，重新启用会再次索引。'
                   : s?.error
                     ? s.error
                     : !available
-                      ? i
-                        ? '选择包含 brain 或 conversations 的目录。'
-                        : '选择包含 sessions 或 archived_sessions 的目录。'
+                      ? hint
                       : nf(s.sessions) +
                         ' 个有提问的会话 · ' +
                         nf(s.indexed) +
@@ -179,8 +219,8 @@ export function Settings({
               </p>
               {available && !!(s.failed + s.limited + s.encrypted + s.lost) && (
                 <p className="warn">
-                  读取失败 {s.failed} 份　降级 {s.limited} 份　加密且无明文 {s.encrypted} 份　跳过异常项 {s.lost}{' '}
-                  条
+                  读取失败 {s.failed} 份　降级 {s.limited} 份　加密且无明文 {s.encrypted} 份　跳过异常项{' '}
+                  {s.lost} 条
                 </p>
               )}
             </div>
@@ -227,7 +267,9 @@ export function Settings({
           description={
             isMac
               ? '关闭窗口后继续在后台统计。可从菜单栏查看今日数据、重新打开窗口或退出应用。'
-              : '关闭窗口后在后台保留今日统计。可从托盘菜单彻底退出。'
+              : isLinux
+                ? '需要支持 StatusNotifier 的桌面托盘。没有可用托盘时，关闭窗口会退出应用。'
+                : '关闭窗口后在后台保留今日统计。可从托盘菜单彻底退出。'
           }
         >
           <Toggle
@@ -242,7 +284,8 @@ export function Settings({
         <details>
           <summary>会话、轮次和回复如何计算？</summary>
           <p>
-            同一客户端的同一会话在所选区间只计一次。含用户输入的回合计一轮，追加消息单独计入提示条数。可见进度与最终回答合并计算该轮回复字符。仅有主线程的可见人机文本参与统计。Antigravity
+            同一产品的同一会话跨桌面端和 CLI 只计一次。Codex 按会话来源区分，Claude Code
+            按本地记录的入口区分。无法确定入口的记录标为未知端。含用户输入的回合计一轮，追加消息单独计入提示条数。可见进度与最终回答合并计算该轮回复字符。仅有主线程的可见人机文本参与统计。Antigravity
             没有独立回合标识时以每次明确用户输入为一轮。
           </p>
         </details>
@@ -270,7 +313,8 @@ export function Settings({
       {confirm && (
         <Dialog title="清空统计缓存？" close={() => setConfirm(false)}>
           <p>
-            仅清除 Agent Wrapped 的本机统计缓存，同时暂停实时监听和定时刷新。手动刷新或重新启动后会从原始记录重建。
+            仅清除 Agent Wrapped
+            的本机统计缓存，同时暂停实时监听和定时刷新。手动刷新或重新启动后会从原始记录重建。
           </p>
           <div className="actions">
             <button className="btn" onClick={() => setConfirm(false)}>
