@@ -101,6 +101,15 @@ func TestMacFSEventsWrites(t *testing.T) {
 	for len(pending) > 0 {
 		select {
 		case batch := <-updates:
+			// A new subtree can produce a single rediscovery request
+			// instead of individual file events. Check a subsequent write.
+			if len(batch) == 0 {
+				for p := range pending {
+					if err := os.WriteFile(p, []byte("changed"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			for _, p := range batch {
 				if filepath.Ext(p) == ".tmp" {
 					t.Fatal("temporary file forwarded")
@@ -131,9 +140,14 @@ func TestMacRetargetedRoot(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	q := newQueue()
-	ready, done := make(chan struct{}), make(chan error, 1)
+	armed, done := make(chan string, 1), make(chan error, 1)
 	go func() {
-		done <- listenWithProbe(ctx, target{root, "codex"}, func() { close(ready) }, q, 200*time.Millisecond)
+		done <- listenWithProbe(ctx, target{root, "codex"}, func(path string) {
+			select {
+			case armed <- path:
+			case <-ctx.Done():
+			}
+		}, q, 200*time.Millisecond)
 	}()
 	defer func() {
 		cancel()
@@ -141,9 +155,15 @@ func TestMacRetargetedRoot(t *testing.T) {
 			t.Errorf("unexpected exit: %v", err)
 		}
 	}()
-	receive(t, ready)
+	receive(t, armed)
 	if err := os.Rename(next, root); err != nil {
 		t.Fatal(err)
+	}
+	// A delayed creation event for the original root can also request a
+	// rescan. Only the stream callback proves the new root is subscribed.
+	resolved, err := filepath.EvalSymlinks(after)
+	if err != nil || receive(t, armed) != resolved {
+		t.Fatal("new subscription did not follow the configured directory")
 	}
 	receive(t, q.full)
 	want := filepath.Join(root, "new.jsonl")

@@ -94,22 +94,29 @@ func (w *macWatch) event(name string, flags uint32) {
 }
 
 func listen(ctx context.Context, t target, started func(), q *queue) error {
-	return listenWithProbe(ctx, t, started, q, 15*time.Second)
+	return listenWithProbe(ctx, t, func(string) { started() }, q, 15*time.Second)
 }
 
-func listenWithProbe(ctx context.Context, t target, started func(), q *queue, period time.Duration) error {
+func listenWithProbe(ctx context.Context, t target, started func(string), q *queue, period time.Duration) error {
+	first := true
+	armed := func(root string) {
+		// Changes between closing the old stream and arming this one are
+		// recovered by rediscovery, independent of queued events from it.
+		if !first {
+			q.resync()
+		}
+		first = false
+		started(root)
+	}
 	for ctx.Err() == nil {
-		if err := watchStream(ctx, t, started, q, period); err != nil {
+		if err := watchStream(ctx, t, armed, q, period); err != nil {
 			return err
 		}
-		// Recovery includes files created between losing the original
-		// subscription and opening the replacement.
-		started = q.resync
 	}
 	return ctx.Err()
 }
 
-func watchStream(ctx context.Context, t target, started func(), q *queue, period time.Duration) error {
+func watchStream(ctx context.Context, t target, started func(string), q *queue, period time.Duration) error {
 	root, err := filepath.EvalSymlinks(t.path)
 	if err != nil {
 		return err
@@ -131,7 +138,7 @@ func watchStream(ctx context.Context, t target, started func(), q *queue, period
 		return errors.New("FSEvents unavailable")
 	}
 	defer C.awStopWatch(stream)
-	started()
+	started(root)
 	// WatchRoot tracks physical parents. Check identity as well to
 	// detect a retargeted symlink without enumerating any directory.
 	check := time.NewTicker(period)
