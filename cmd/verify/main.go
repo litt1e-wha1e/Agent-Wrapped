@@ -40,7 +40,7 @@ func main() {
 		turns := map[string]bool{}
 		models := map[string]bool{}
 		for _, f := range snap.Events {
-			if f.Client != s.Name {
+			if data.ClientFamily(f.Client) != s.Name {
 				continue
 			}
 			counts[f.Kind]++

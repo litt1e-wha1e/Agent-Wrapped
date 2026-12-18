@@ -89,28 +89,40 @@ func startTray(start func()) (ok bool) {
 	return true
 }
 
-// A running session bus alone does not imply a visible system tray. Check
-// both the host and our registered item, by well-known or unique bus name.
-func trayVisible(ctx context.Context, conn *dbus.Conn, name, owner string) bool {
+// A running session bus alone does not imply a visible system tray.
+func trayItems(ctx context.Context, conn *dbus.Conn) ([]string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var info map[string]dbus.Variant
 	err := conn.Object(watcher, watcherPath).
 		CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", dbus.FlagNoAutoStart, watcher).Store(&info)
 	if err != nil || info["IsStatusNotifierHostRegistered"].Value() != true {
-		return false
-	}
-	if name == "" {
-		return true
+		return nil, false
 	}
 	items, _ := info["RegisteredStatusNotifierItems"].Value().([]string)
+	return items, true
+}
+
+func barePaths(items []string) int {
+	count := 0
+	for _, item := range items {
+		if item == "/StatusNotifierItem" {
+			count++
+		}
+	}
+	return count
+}
+
+func registered(items []string, name, owner string, before int) bool {
 	for _, item := range items {
 		id := strings.TrimSuffix(item, "/StatusNotifierItem")
 		if id == name || id == owner {
 			return true
 		}
 	}
-	return false
+	// GNOME AppIndicator can return just the path supplied by systray.
+	// A different app's existing path alone must never enable hiding.
+	return barePaths(items) > before
 }
 
 func (t *trayState) monitor(app *App) {
@@ -127,10 +139,14 @@ func (t *trayState) monitor(app *App) {
 	conn.Signal(signals)
 	if conn.AddMatchSignalContext(ctx, dbus.WithMatchSender("org.freedesktop.DBus"),
 		dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, watcher)) != nil ||
-		conn.AddMatchSignalContext(ctx, dbus.WithMatchSender(watcher), dbus.WithMatchObjectPath(watcherPath)) != nil ||
-		!trayVisible(ctx, conn, "", "") {
+		conn.AddMatchSignalContext(ctx, dbus.WithMatchSender(watcher), dbus.WithMatchObjectPath(watcherPath)) != nil {
 		return
 	}
+	items, host := trayItems(ctx, conn)
+	if !host {
+		return
+	}
+	before := barePaths(items)
 	icon := trayIcon()
 	if len(icon) == 0 {
 		return
@@ -159,6 +175,10 @@ func (t *trayState) monitor(app *App) {
 		return
 	}
 	defer stop()
+	if conn.AddMatchSignalContext(ctx, dbus.WithMatchSender("org.freedesktop.DBus"),
+		dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, name)) != nil {
+		return
+	}
 	defer func() {
 		t.stop()
 		if ctx.Err() == nil && app.inTray.Load() {
@@ -170,15 +190,17 @@ func (t *trayState) monitor(app *App) {
 	t.push()
 	t.mu.Unlock()
 	for ctx.Err() == nil {
-		if !trayVisible(ctx, conn, name, owner) {
+		items, host := trayItems(ctx, conn)
+		if !host || !registered(items, name, owner, before) {
 			return
 		}
+		before = 0
 		t.available.Store(true)
 		select {
 		case <-ctx.Done():
 			return
-		case _, ok := <-signals:
-			if !ok {
+		case sig, ok := <-signals:
+			if !ok || sig.Name == "org.freedesktop.DBus.NameOwnerChanged" {
 				return
 			}
 		}

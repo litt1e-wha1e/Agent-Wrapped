@@ -28,8 +28,8 @@ const (
 	ClaudeUnknown = "Claude Code · 未知端"
 )
 
-// A session can be resumed in a different client of the same product.
-func family(channel string) string {
+// ClientFamily groups desktop, terminal and unknown channels for a product.
+func ClientFamily(channel string) string {
 	switch channel {
 	case CodexCLI, CodexUnknown:
 		return Codex

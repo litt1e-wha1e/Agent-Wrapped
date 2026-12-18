@@ -44,6 +44,24 @@ const sample = [
   fact(100, { turn: '2', model: 'B', kind: 'reply', chars: 8 }),
   fact(130, { turn: '2', model: 'B', client: 'Antigravity', chars: 2 }),
 ]
+test('desktop and CLI filters keep uncertain sources separate and share a resumed thread', () => {
+  const events: Fact[] = [
+    fact(0, { client: 'Claude Code' }),
+    fact(1, { client: 'Claude Code CLI', turn: '2' }),
+    fact(2, { client: 'Antigravity CLI' }),
+    fact(3, { client: 'Codex CLI' }),
+    fact(4, { client: 'Codex · 未知端', thread: 'legacy' }),
+  ]
+  assert.equal(totals(events).sessions, 4)
+  assert.equal(totals(events).turns, 5)
+  assert.equal(filterFacts(events, 'desktop').length, 1)
+  assert.equal(filterFacts(events, 'cli').length, 3)
+  assert.equal(filterFacts(events, 'Codex · 未知端').length, 1)
+  assert.equal(filterFacts(events, 'Claude Code CLI').length, 1)
+  assert.equal(exportRows(events).reduce((n, row) => n + row.sessions_once, 0), 4)
+  assert.equal(exportRows(events).length, 5)
+})
+
 test('two prompts can belong to one turn, partial replies merge, sessions span different clients', () => {
   const r = totals(sample)
   assert.equal(r.sessions, 2)

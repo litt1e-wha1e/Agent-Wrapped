@@ -176,7 +176,7 @@ func readTranscript(ctx context.Context, path string) (map[int]step, int, error)
 		if r.Get("type").Str == "USER_INPUT" {
 			// A missing/corrupt prompt must not attach the next reply to
 			// the previous user. A valid SQLite copy may replace this marker.
-			items[s.index] = step{index: s.index, excluded: true, unknown: true}
+			items[s.index] = step{index: s.index, at: s.at, excluded: true, unknown: true}
 		}
 		source := r.Get("source").Str
 		content := r.Get("content")
@@ -191,7 +191,7 @@ func readTranscript(ctx context.Context, path string) (map[int]step, int, error)
 		switch r.Get("type").Str {
 		case "USER_INPUT":
 			if source != "USER_EXPLICIT" && source != "USER" {
-				items[s.index] = step{index: s.index, excluded: true}
+				items[s.index] = step{index: s.index, at: s.at, excluded: true}
 				return nil
 			}
 			text, ok := request(content.Str)
@@ -203,7 +203,7 @@ func readTranscript(ctx context.Context, path string) (map[int]step, int, error)
 			s.body = text
 		case "PLANNER_RESPONSE":
 			if source != "MODEL" {
-				items[s.index] = step{index: s.index, excluded: true}
+				items[s.index] = step{index: s.index, at: s.at, excluded: true}
 				return nil
 			}
 			s.model = safeModel(r.Get("model").Str)
@@ -239,15 +239,29 @@ func readTranscript(ctx context.Context, path string) (map[int]step, int, error)
 
 // Union the available steps by index. Some agy releases omit the model
 // and usage in JSONL even though gen_metadata describes those same steps.
-func supplementAnti(items, extra map[int]step) bool {
+func supplementAnti(items, extra map[int]step, fromDB bool) bool {
+	if !fromDB {
+		// The rolling transcript may still describe a previous checkpoint.
+		// A reused step number with a different time invalidates the join.
+		for i, row := range extra {
+			if current, ok := items[i]; ok && current.at > 0 && row.at > 0 && !antiSameTime(current.at, row.at) {
+				return true
+			}
+		}
+	}
 	added := false
 	for i, row := range extra {
 		current, ok := items[i]
 		switch {
-		case !ok || current.excluded && current.unknown || row.excluded && !row.unknown:
+		case !ok || current.excluded && current.unknown && !row.excluded:
 			items[i] = row
 			added = true
-		case !current.excluded && !row.excluded && !current.user && !row.user && current.at == row.at:
+		case fromDB && !current.excluded && row.excluded && !row.unknown:
+			// Only a verified DB exclusion can override a complete step.
+			// Older rolling logs can omit the source on valid messages.
+			items[i] = row
+			added = true
+		case !current.excluded && !row.excluded && !current.user && !row.user && antiSameTime(current.at, row.at):
 			if current.model == "" {
 				current.model = row.model
 			}
@@ -258,6 +272,12 @@ func supplementAnti(items, extra map[int]step) bool {
 		}
 	}
 	return added
+}
+
+func antiSameTime(a, b int64) bool {
+	// The transcript can truncate the protobuf timestamp to whole seconds.
+	// Never join two different subsecond times on that basis alone.
+	return a == b || a/1000 == b/1000 && (a%1000 == 0 || b%1000 == 0)
 }
 
 func antiFacts(items map[int]step, in Input, out *Result) {
@@ -333,8 +353,8 @@ func (AntiAdapter) Parse(ctx context.Context, in Input) (Result, error) {
 	if in.Full != "" {
 		items, out.Lost, e = readTranscript(ctx, in.Full)
 	}
-	// A valid full transcript already carries usage, user text and step IDs.
-	// Do not also add the matching database and truncated transcript.
+	// Ownership checks and missing usage can require the DB even when the
+	// transcript exists. Merge matching projections instead of adding totals.
 	if in.DB != "" {
 		check := items
 		if e != nil {
@@ -351,7 +371,7 @@ func (AntiAdapter) Parse(ctx context.Context, in Input) (Result, error) {
 				items = rows
 				out.Lost = lost
 			} else {
-				if supplementAnti(items, rows) || lost > 0 {
+				if supplementAnti(items, rows, true) || lost > 0 {
 					out.Limited = true
 				}
 			}
@@ -368,7 +388,7 @@ func (AntiAdapter) Parse(ctx context.Context, in Input) (Result, error) {
 		// agy rewrites both projections at checkpoints. The shorter-named
 		// log can retain intact earlier steps missing from the full log.
 		other, lost, err := readTranscript(ctx, in.Transcript)
-		if err == nil && (supplementAnti(items, other) || lost > 0) {
+		if err == nil && (supplementAnti(items, other, false) || lost > 0) {
 			out.Limited = true
 		}
 	}

@@ -22,6 +22,16 @@ func (h *testHost) RegisterStatusNotifierItem(sender dbus.Sender, path string) *
 	return nil
 }
 
+func TestLinuxTrayRegistration(t *testing.T) {
+	bare := "/StatusNotifierItem"
+	if registered([]string{bare}, "name", ":1.42", 1) ||
+		registered([]string{":1.43" + bare}, "name", ":1.42", 0) ||
+		!registered([]string{bare, bare}, "name", ":1.42", 1) ||
+		!registered([]string{":1.42" + bare}, "name", ":1.42", 1) {
+		t.Fatal("wrong notification item match")
+	}
+}
+
 func TestLinuxTray(t *testing.T) {
 	// Never take a name or create an icon on the developer's desktop.
 	bin, err := exec.LookPath("dbus-daemon")
@@ -55,6 +65,7 @@ func TestLinuxTray(t *testing.T) {
 	if app.tray.available.Load() || app.beforeClose(ctx) {
 		t.Fatal("close must exit without a notification area")
 	}
+	app = &App{ctx: ctx}
 	props, err := prop.Export(bus, watcherPath, prop.Map{watcher: {
 		"IsStatusNotifierHostRegistered": {Value: true, Emit: prop.EmitTrue},
 		"RegisteredStatusNotifierItems":  {Value: []string{}, Emit: prop.EmitTrue},

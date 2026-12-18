@@ -106,6 +106,63 @@ func TestAntiCLIResumeDedup(t *testing.T) {
 	}
 }
 
+func TestAntiCLIMirrorSupplementsFollowPrompt(t *testing.T) {
+	withoutUsage := strings.Replace(agyReply, `,"model":"gemini","thinking":"ignore","input_tokens":7,"output_tokens":2`, "", 1)
+	for _, tc := range []struct{ name, copyID, desktopReply string }{
+		{"copied-turn-missing-usage", "import", withoutUsage},
+		{"same-id-pending-turn", "original", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, cli := t.TempDir(), t.TempDir()
+			desktop := agyPath(d, "original", "transcript_full")
+			write(t, desktop, agyPrompt+tc.desktopReply)
+			write(t, agyPath(cli, tc.copyID, "transcript_full"), agyPrompt+agyReply+agyNext)
+			s := testStore(t, Settings{Antigravity: true, AntiPath: d, AntiCLIPath: cli})
+			snap := watchBatch(t, s, true)
+			if len(snap.Events) != 5 || snap.Events[2].Tokens == nil || *snap.Events[2].Tokens != 9 {
+				t.Fatal("missing or duplicated usage")
+			}
+			for _, event := range snap.Events[:3] {
+				if event.Client != Anti || event.Thread != snap.Events[0].Thread || event.Turn != snap.Events[0].Turn || event.Model != "gemini" {
+					t.Fatal("supplementary metadata escaped the retained desktop turn")
+				}
+			}
+			if snap.Events[3].Client != AntiCLI || snap.Events[4].Client != AntiCLI || snap.Events[3].Turn == snap.Events[0].Turn {
+				t.Fatal("CLI continuation merged into desktop turn")
+			}
+			if saved, err := s.Read(); err != nil || !reflect.DeepEqual(saved, snap) {
+				t.Fatal("cache changed attribution")
+			}
+			if err := os.Remove(desktop); err != nil {
+				t.Fatal(err)
+			}
+			restored := watchBatch(t, s, true, desktop)
+			if len(restored.Events) != 5 || restored.Events[0].Client != AntiCLI || restored.Events[2].Client != AntiCLI {
+				t.Fatal("removing the desktop mirror did not restore local CLI ownership")
+			}
+		})
+	}
+}
+
+func TestAntiCLIRollingLogCannotReplaceFull(t *testing.T) {
+	root := t.TempDir()
+	in := Input{ID: "mock", Channel: AntiCLI, Full: agyPath(root, "mock", "transcript_full"), Transcript: agyPath(root, "mock", "transcript")}
+	write(t, in.Full, agyPrompt+agyReply)
+	for name, short := range map[string]string{
+		"missing-input-source": strings.Replace(agyPrompt, `"source":"USER_EXPLICIT",`, "", 1),
+		"missing-reply-source": strings.Replace(agyReply, `"source":"MODEL",`, "", 1),
+		"old-checkpoint":       strings.Replace(agyPrompt, "2026-01-01", "2025-12-31", 1) + agyNext,
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(t, in.Transcript, short)
+			r, err := (AntiAdapter{}).Parse(context.Background(), in)
+			if err != nil || len(r.Events) != 3 || r.Events[0].Kind != "prompt" || r.Events[1].Kind != "reply" || r.Events[2].Kind != "usage" {
+				t.Fatal("rolling transcript clobbered the complete projection")
+			}
+		})
+	}
+}
+
 func TestAntiCLISQLite(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "conversation.db")
@@ -126,7 +183,7 @@ func TestAntiCLISQLite(t *testing.T) {
 CREATE TABLE parent_references(idx,data); CREATE TABLE trajectory_metadata_blob(id,data);
 CREATE TABLE steps(idx,step_type,step_payload); CREATE TABLE gen_metadata(idx,data)`)
 	stepData := func(i, source int, body []byte) []byte {
-		at := block(1, varField(1, uint64(1767225600+i)))
+		at := block(1, varField(1, uint64(1767225600+i)), varField(2, 785000000))
 		return append(block(5, at, varField(3, uint64(source))), body...)
 	}
 	sqlExec("INSERT INTO steps VALUES(1,14,?),(2,15,?),(3,14,?),(4,15,?)",

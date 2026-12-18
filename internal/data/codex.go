@@ -335,6 +335,9 @@ func (d *codexDecoder) visit(n int, r gjson.Result) error {
 			// The desktop app shares "vscode" with IDE integrations.
 			// Never use cli_version or the storage path as a CLI signal.
 			switch {
+			case origin == "codex-tui":
+				// The Windows CLI can write "vscode" as its session source.
+				d.channel = CodexCLI
 			case strings.Contains(origin, "desktop"):
 				d.channel = Codex
 			case (source.Str == "" || source.Str == "unknown") && origin == "codex_cli_rs":

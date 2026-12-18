@@ -209,6 +209,32 @@ func sqliteURI(path string) string {
 	}
 	return (&url.URL{Scheme: "file", Path: path}).String()
 }
+
+// A checkpoint can truncate the beginning of even a "full" transcript.
+// Match its coverage and usage, not only the last step index.
+func coversSteps(ctx context.Context, db *sql.DB, existing map[int]step) bool {
+	for _, s := range existing {
+		if !s.user && !s.excluded && (s.tokens == nil || s.model == "") {
+			return false
+		}
+	}
+	rows, err := db.QueryContext(ctx, "SELECT idx FROM steps WHERE step_type IN (14,15)")
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var idx int
+		if rows.Scan(&idx) != nil {
+			return false
+		}
+		if _, ok := existing[idx]; !ok {
+			return false
+		}
+	}
+	return rows.Err() == nil
+}
+
 func readSteps(ctx context.Context, path string, existing map[int]step, out *Result, channel *string) (map[int]step, int, error) {
 	db, err := sql.Open("sqlite", sqliteURI(path)+"?mode=ro&immutable=1&_pragma=query_only(1)&_pragma=trusted_schema(0)")
 	if err != nil {
@@ -247,37 +273,8 @@ func readSteps(ctx context.Context, path string, existing map[int]step, out *Res
 			return nil, 0, errSkip
 		}
 	}
-	// A checkpoint can truncate the beginning of even a "full" transcript.
-	// Match its coverage and usage, not only the last step index.
-	if len(existing) > 0 && out.Lost == 0 {
-		covered, complete := true, true
-		for _, s := range existing {
-			if !s.user && !s.excluded && (s.tokens == nil || s.model == "") {
-				complete = false
-				break
-			}
-		}
-		indices, err := db.QueryContext(ctx, "SELECT idx FROM steps WHERE step_type IN (14,15)")
-		if err == nil {
-			for indices.Next() {
-				var idx int
-				if indices.Scan(&idx) != nil {
-					covered = false
-					break
-				}
-				if _, ok := existing[idx]; !ok {
-					covered = false
-					break
-				}
-			}
-			indices.Close()
-			if covered && complete && indices.Err() == nil {
-				return nil, 0, nil
-			}
-		}
-		if !covered {
-			out.Limited = true
-		}
+	if len(existing) > 0 && out.Lost == 0 && coversSteps(ctx, db, existing) {
+		return nil, 0, nil
 	}
 	rows, err := db.QueryContext(ctx, "SELECT idx,step_type,step_payload FROM steps WHERE step_type IN (14,15) ORDER BY idx")
 	if err != nil {
@@ -294,6 +291,9 @@ func readSteps(ctx context.Context, path string, existing map[int]step, out *Res
 		}
 		m, ok := parseStep(idx, k, p)
 		if !ok {
+			if k == 14 {
+				items[idx] = step{index: idx, excluded: true, unknown: true}
+			}
 			bad++
 			continue
 		}

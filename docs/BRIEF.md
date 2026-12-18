@@ -1,8 +1,8 @@
-# Agent Wrapped 1.2.0 产品简介
+# Agent Wrapped 1.3.0 产品简介
 
-Agent Wrapped 是一款开源的桌面工具，帮助你回顾与 Codex 和 Google Antigravity 的日常对话。它自动发现本地历史，默认监听日志变化。客户端写入新记录后，统计会自动更新，无需安装插件或手动导出。
+Agent Wrapped 是一款开源的桌面工具，帮助你回顾与 Codex、Google Antigravity 和 Claude Code 的日常对话。你可以单独看某个客户端，也可以比较桌面端和 CLI 的工作节奏。它自动发现本地历史，默认监听日志变化。客户端写入新记录后，统计会自动更新，无需安装插件或手动导出。
 
-Windows x64 可选安装版或免安装版。macOS 13 及以上使用通用 DMG，适用于 Apple 芯片和 Intel Mac。macOS 应用采用临时签名，尚未经过 Apple 公证。
+Linux x64 提供 DEB 和 tar.gz，Windows x64 可选安装版或免安装版。macOS 13 及以上使用通用 DMG，适用于 Apple 芯片和 Intel Mac。macOS 应用采用临时签名，尚未经过 Apple 公证。
 
 - **查看今天**　了解发了多少条 Prompt、双方各写了多少字，以及最常使用的模型。
 - **在后台统计**　在设置中开启「关闭到托盘」或「关闭到菜单栏」，关闭窗口后仍能查看今日轮次和字数。

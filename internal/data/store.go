@@ -122,11 +122,12 @@ func (s *Store) Clear() error {
 	return err
 }
 func readUnique(all []Fact) []Fact {
+	all = mergeAntiCopies(all)
 	sortFacts(all)
 	result := all[:0]
 	seen := map[string]bool{}
 	for _, e := range all {
-		if (seen[e.ID] && e.ID != "") || antiDuplicate(seen, e) {
+		if seen[e.ID] && e.ID != "" {
 			continue
 		}
 		seen[e.ID] = true
@@ -341,7 +342,7 @@ func (s *Store) commit(ctx context.Context, next *liveIndex, complete bool) (Sna
 		src := &out.Sources[i]
 		threads := map[string]bool{}
 		for _, f := range out.Events {
-			if f.Kind == "prompt" && family(f.Client) == src.Name {
+			if f.Kind == "prompt" && ClientFamily(f.Client) == src.Name {
 				threads[f.Thread] = true
 			}
 		}

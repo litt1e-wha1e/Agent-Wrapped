@@ -132,17 +132,22 @@ func (q *queue) monitor(ctx context.Context, i int, t target) {
 		previous = state
 		first = false
 	}
+	retryDelay := 5 * time.Second
 	for ctx.Err() == nil {
 		delay := time.Minute
 		if info, err := os.Stat(t.path); err == nil && info.IsDir() {
 			// Returns only on cancellation or loss of the OS subscription.
-			_ = listen(ctx, t, func() { report("live") }, q)
+			_ = listen(ctx, t, func() {
+				retryDelay = 5 * time.Second
+				report("live")
+			}, q)
 			if ctx.Err() != nil {
 				return
 			}
 			report("fallback")
 			if native {
-				delay = 5 * time.Second
+				delay = retryDelay
+				retryDelay = min(retryDelay*2, time.Minute)
 			}
 		} else if os.IsNotExist(err) {
 			report("missing")

@@ -1,15 +1,16 @@
-# Agent Wrapped 1.2.0 隐私与安全
+# Agent Wrapped 1.3.0 隐私与安全
 
 ## 下载和验证
 
 请从项目的 GitHub Releases 下载对应系统的文件。核对发布页的版本、文件名和 SHA-256 校验值。校验值可以检查下载内容是否一致，无法独立证明发布者身份。
 
+- **Linux x64**　提供未签名的 DEB 和 tar.gz，请核对发布页校验值。免安装包使用本机的 GTK 和 WebKitGTK。
 - **Windows x64**　安装程序和免安装主程序尚未签名。界面需要 Microsoft Edge WebView2 运行时。
 - **macOS 13 及以上**　通用 DMG 中的应用使用临时签名（ad hoc），没有 Developer ID 签名，也未经过 Apple 公证。系统可能限制首次打开。若无法确认下载来源，请先停止安装。可审阅代码后按照[构建说明](CONTRIBUTING.md)在本机构建。
 
 ## 本地读取与监听
 
-应用只读访问已启用客户端的本地历史。实时模式在 Windows 上使用文件变化通知，在 macOS 上使用 FSEvents。启用「关闭到托盘」或「关闭到菜单栏」后，关闭窗口仍可在后台按设置更新。退出应用会停止监听。应用无需登录凭据，不接入客户端进程，不调用模型服务，也不上传聊天内容。
+应用只读访问已启用客户端的本地历史。实时模式在 Windows 上使用文件变化通知，在 macOS 上使用 FSEvents，在 Linux 上使用 inotify。启用「关闭到托盘」或「关闭到菜单栏」后，关闭窗口仍可在后台按设置更新。退出应用会停止监听。应用无需登录凭据，不接入客户端进程，不调用模型服务，也不上传聊天内容。
 
 来源 SQLite 数据库以只读、不可变方式打开。即使已收到文件变化通知，仍在预写日志（WAL）中的记录也可能要等客户端写回主数据库后才能读取。客户端尚未写入、加密或格式无法识别的记录可能缺失。
 
@@ -17,6 +18,7 @@
 
 | 平台 | SQLite 统计缓存 |
 | --- | --- |
+| Linux | `$XDG_CONFIG_HOME/AgentWrapped/Data/wrapped.sqlite`，默认位于 `~/.config` 下 |
 | Windows | `%LOCALAPPDATA%\AgentWrapped\Data\wrapped.sqlite` |
 | macOS | `~/Library/Application Support/AgentWrapped/Data/wrapped.sqlite` |
 

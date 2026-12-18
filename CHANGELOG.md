@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.3.0
+
+- 新增 Linux x64 DEB 和 tar.gz。使用 inotify 实时监听，支持 StatusNotifier 托盘，缺少托盘宿主时关闭窗口会退出。
+- 支持 Claude Code 桌面应用的本地 Code 会话，以及 Codex、Antigravity（agy）、Claude Code 三个交互式 CLI。
+- 新增全部桌面端、全部 CLI 与单独入口筛选。可按入口查看模型、时间分布与回顾，CSV 和 JSON 保留入口名称。
+- Claude Code 支持追加续读和分支去重，Antigravity 可识别 CLI 恢复桌面历史时的重复步骤。无法可靠识别的入口单列。
+- 首次升级时会重新解析缓存，原有扫描间隔保留。Claude Code 数据源默认启用，可在设置里关闭。
+
 ## 1.2.0
 
 - 新增 macOS 通用 DMG。Apple 芯片和 Intel 共用同一个安装包，使用系统 WebKit，无需额外安装运行时。
