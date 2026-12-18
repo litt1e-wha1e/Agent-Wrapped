@@ -1,6 +1,8 @@
 import { FolderOpen, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { version } from '../package.json'
 import { Dialog, Dot, Menu, Panel, Seg } from './components'
+import { isMac, refreshShortcut, trayLabel } from './platform'
 import { nf } from './stats'
 import { CLIENTS, type Settings as Prefs, type Snapshot, type WatchStatus } from './types'
 
@@ -55,13 +57,13 @@ function Row({ label, description, children }: { label: string; description?: st
 }
 const updateDescriptions: Record<WatchStatus['state'], string> = {
   live: '监听本机日志，写入后自动更新统计。连续写入会合并处理，减少后台开销。',
-  fallback: '部分目录暂时无法监听。后台会重试，也可按 F5 立即刷新。',
+  fallback: `部分目录暂时无法监听。后台会重试，也可按 ${refreshShortcut} 立即刷新。`,
   waiting: '等待客户端创建数据目录。也可以在上方手动选择目录。',
   interval: '按所选间隔检查本地记录，仅重新解析有变化的来源。',
-  manual: '启动时同步一次，之后按 F5 或点击右上角刷新。',
-  paused: '清空缓存后已暂停自动刷新，按 F5 继续。',
+  manual: `启动时同步一次，之后按 ${refreshShortcut} 或点击右上角刷新。`,
+  paused: `清空缓存后已暂停自动刷新，按 ${refreshShortcut} 继续。`,
   off: '所有来源已关闭。请先在上方启用数据源。',
-  error: '自动刷新暂时不可用。请检查数据源，再按 F5 重试。',
+  error: `自动刷新暂时不可用。请检查数据源，再按 ${refreshShortcut} 重试。`,
 }
 export function Settings({
   snap,
@@ -220,9 +222,16 @@ export function Settings({
             change={(v) => configure({ ...cfg, auto: Number(v) })}
           />
         </Row>
-        <Row label="关闭到托盘" description="关闭窗口后在后台保留今日统计。可从托盘菜单彻底退出。">
+        <Row
+          label={trayLabel}
+          description={
+            isMac
+              ? '关闭窗口后继续在后台统计。可从菜单栏查看今日数据、重新打开窗口或退出应用。'
+              : '关闭窗口后在后台保留今日统计。可从托盘菜单彻底退出。'
+          }
+        >
           <Toggle
-            label="关闭到托盘"
+            label={trayLabel}
             on={cfg.tray}
             disabled={busy || demo}
             flip={() => configure({ ...cfg, tray: !cfg.tray })}
@@ -257,7 +266,7 @@ export function Settings({
           </button>
         </Row>
       </Panel>
-      <p className="footnote">Agent Wrapped　1.1.0　·　MIT 开源　·　仅在本机计算</p>
+      <p className="footnote">Agent Wrapped　{version}　·　MIT 开源　·　仅在本机计算</p>
       {confirm && (
         <Dialog title="清空统计缓存？" close={() => setConfirm(false)}>
           <p>

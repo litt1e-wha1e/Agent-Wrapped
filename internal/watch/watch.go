@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -31,6 +32,10 @@ func roots(cfg data.Settings) []target {
 			return
 		}
 		k := strings.ToLower(abs)
+		if runtime.GOOS == "darwin" {
+			// Distinct APFS volumes can be case-sensitive.
+			k = abs
+		}
 		if !seen[k] {
 			out = append(out, target{abs, kind})
 			seen[k] = true

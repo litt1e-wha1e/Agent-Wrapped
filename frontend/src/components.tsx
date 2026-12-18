@@ -1,6 +1,7 @@
 import { Check, ChevronDown, CircleHelp, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { plainKey } from './platform'
 import { nf } from './stats'
 
 export function Mark({ size = 36 }: { size?: number }) {
@@ -145,6 +146,7 @@ export function Menu({
       if (!host.current?.contains(e.target as Node)) set(false)
     }
     const key = (e: KeyboardEvent) => {
+      if (!plainKey(e) || e.isComposing) return
       if (e.key === 'Escape') {
         set(false)
         button.current?.focus()

@@ -26,7 +26,7 @@ try {
     Invoke-BuildProgram 'npm.cmd' @('--prefix','frontend','run','build')
     Invoke-BuildProgram 'go' @('mod','download')
     Invoke-BuildProgram 'go' @('mod','verify')
-    Invoke-BuildProgram 'go' @('run','github.com/tc-hib/go-winres@v0.3.3','make','--arch','amd64','--in','build/windows.json','--file-version','1.1.0','--product-version','1.1.0')
+    Invoke-BuildProgram 'go' @('run','github.com/tc-hib/go-winres@v0.3.3','make','--arch','amd64','--in','build/windows.json','--file-version','1.2.0','--product-version','1.2.0')
     Invoke-BuildProgram 'go' @('test','./...')
     Invoke-BuildProgram 'go' @('vet','./...')
     Invoke-BuildProgram 'go' @('build','-buildvcs=false','-tags','desktop,production','-trimpath','-ldflags','-H=windowsgui -s -w','-o','dist/AgentWrapped.exe','.')

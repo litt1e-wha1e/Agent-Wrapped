@@ -298,6 +298,8 @@ tbody tr:hover {
 }
 .preview canvas {
   width: min(100%, max(345px, calc(75vh - 134px)));
+  min-width: 0;
+  height: auto;
   display: block;
   border-radius: 12px;
   box-shadow: 0 15px 28px var(--shade);
@@ -414,6 +416,7 @@ details {
 .sourcePath code {
   font: 13px/1.5 var(--font);
   word-break: break-all;
+  -webkit-user-select: text;
   user-select: text;
 }
 .sourcePath .flex {
@@ -509,12 +512,16 @@ dialog p {
 }
 .dateInputs label {
   flex: auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: 13px;
 }
 input {
+  -webkit-user-select: text;
+  user-select: text;
+  min-width: 0;
   height: 36px;
   background: var(--field);
   border: 1px solid var(--edge);

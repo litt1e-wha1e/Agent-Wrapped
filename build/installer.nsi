@@ -6,7 +6,7 @@ Unicode True
 
 !define APP "Agent Wrapped"
 !define ID "AgentWrapped"
-!define VER "1.1.0"
+!define VER "1.2.0"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentWrapped"
 Name "${APP}"
 OutFile "..\dist\Agent-Wrapped-Setup-${VER}-x64.exe"
@@ -16,7 +16,7 @@ SetCompressor /SOLID lzma
 ManifestDPIAware true
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "1.1.0.0"
+VIProductVersion "1.2.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} Setup"
 VIAddVersionKey "FileVersion" "${VER}"

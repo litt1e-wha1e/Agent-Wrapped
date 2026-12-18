@@ -4,7 +4,10 @@ import { execFileSync } from 'node:child_process'
 
 const text = (p) => readFileSync(p, 'utf8').trim().replace(/\r\n/g, '\n')
 let all =
-  'Agent Wrapped · Third-party software and typefaces\n\nThe following notices cover the Windows desktop build. The Microsoft Edge WebView2 Runtime is provided separately by the system.\n'
+  'Agent Wrapped · Third-party software and typefaces\n\n' +
+  (process.platform === 'darwin'
+    ? 'These notices cover the macOS desktop build. WebKit and AppKit are provided by macOS.\n'
+    : 'The following notices cover the Windows desktop build. The Microsoft Edge WebView2 Runtime is provided separately by the system.\n')
 function notice(title, path, files) {
   if (!files.length) throw new Error('Check notices for ' + title)
   all += '\n' + '='.repeat(72) + '\n' + title + '\n'
@@ -35,6 +38,8 @@ for (const name of ['react', 'react-dom', 'scheduler', 'lucide-react', '@fontsou
   const m = JSON.parse(text(join(path, 'package.json')))
   notice(name + ' ' + m.version, path, licenses(path))
 }
-if (process.env.NSISDIR) notice('NSIS installer', process.env.NSISDIR, ['COPYING'])
-else throw new Error('Set NSISDIR to your NSIS installation directory.')
-writeFileSync('THIRD_PARTY_NOTICES.txt', all)
+if (process.platform === 'win32') {
+  if (!process.env.NSISDIR) throw new Error('Set NSISDIR to your NSIS installation directory.')
+  notice('NSIS installer', process.env.NSISDIR, ['COPYING'])
+}
+writeFileSync(process.argv[2] || 'THIRD_PARTY_NOTICES.txt', all)

@@ -6,7 +6,7 @@
     if (!ok) throw new Error(msg)
   }
   const wait = async (fn, msg) => {
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 150; i++) {
       if (fn()) return
       await sleep(65)
     }
@@ -71,7 +71,7 @@
         check(poster !== one('canvas').toDataURL('image/png'), 'identical private poster')
       }
     }
-    const tray = one('button[aria-label="关闭到托盘"]')
+    const tray = one('button[aria-label="关闭到托盘"],button[aria-label="关闭到菜单栏"]')
     tray.click()
     await wait(() => tray.getAttribute('aria-checked') === 'true', 'preference')
     check((await api.Read()).settings.tray, 'saved preference')

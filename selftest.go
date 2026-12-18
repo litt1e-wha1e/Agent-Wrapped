@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -61,7 +62,7 @@ func (test *selfTest) finish(status string) {
 		go wr.Quit(test.ctx)
 	})
 }
-func (test *selfTest) run(ctx context.Context) {
+func (test *selfTest) run(ctx context.Context, app *App) {
 	test.ctx = ctx
 	// The two test signals append only to these predetermined temporary
 	// fixtures. No renderer-controlled path or content is accepted.
@@ -90,13 +91,16 @@ func (test *selfTest) run(ctx context.Context) {
 	wr.EventsOnce(ctx, "aw:self-test", func(args ...interface{}) {
 		if len(args) == 1 {
 			if s, ok := args[0].(string); ok && len(s) < 180 {
+				if s == "PASS" && runtime.GOOS == "darwin" && !app.tray.available.Load() {
+					s = "FAIL macOS menu bar did not initialize"
+				}
 				test.finish(s)
 				return
 			}
 		}
 		test.finish("bad test result")
 	})
-	time.AfterFunc(35*time.Second, func() { test.finish("timed out") })
+	time.AfterFunc(60*time.Second, func() { test.finish("timed out") })
 	wr.WindowExecJS(ctx, checks)
 }
 

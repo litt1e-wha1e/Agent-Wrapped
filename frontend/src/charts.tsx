@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Dot, Empty, Floating, Menu, palette, Panel, Seg } from './components'
+import { plainKey } from './platform'
 import {
   asDate,
   cleanModel,
@@ -112,6 +113,7 @@ export function Chart({ points, names }: { points: Points; names: string[] }) {
           onFocus={() => setIndex(n - 1)}
           onBlur={() => setIndex(null)}
           onKeyDown={(e) => {
+            if (!plainKey(e)) return
             if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
               e.preventDefault()
               setIndex(Math.min(n - 1, Math.max(0, (pos ?? 0) + (e.key === 'ArrowLeft' ? -1 : 1))))
@@ -400,6 +402,7 @@ export function Heatmap({
     setFocus({ date, x: r.left + r.width / 2, y: r.top })
   }
   const keypress = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    if (!plainKey(e)) return
     const step = ({ ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 } as Record<string, number>)[e.key]
     if (step) {
       e.preventDefault()

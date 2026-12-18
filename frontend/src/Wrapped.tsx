@@ -1,6 +1,7 @@
 import { Check, ChevronLeft, ChevronRight, Download, ShieldCheck } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Seg } from './components'
+import { isMac } from './platform'
 import {
   type Report,
   analyze,
@@ -54,10 +55,17 @@ const themes = [
   },
 ]
 function imageLoaded() {
-  const im = new window.Image()
-  im.src = './twilight.png'
-  return im.decode().then(() => im)
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const im = new window.Image()
+    im.onload = () => resolve(im)
+    im.onerror = () => reject(new Error('Missing report image'))
+    im.src = './twilight.png'
+  })
 }
+const posterFont = isMac
+  ? '"Manrope Variable","PingFang SC",-apple-system,sans-serif'
+  : '"Manrope Variable","Microsoft YaHei UI","PingFang SC",sans-serif'
+
 export async function paint(
   canvas: HTMLCanvasElement,
   data: Report,
@@ -83,7 +91,7 @@ export async function paint(
     align: CanvasTextAlign = 'left',
   ) => {
     c.textAlign = align
-    c.font = weight + ' ' + size + 'px "Manrope Variable","Microsoft YaHei UI","PingFang SC",sans-serif'
+    c.font = weight + ' ' + size + 'px ' + posterFont
     let v = content
     if (c.measureText(v).width > limit) {
       while (v && c.measureText(v + '…').width > limit) v = v.slice(0, -1)
@@ -95,6 +103,21 @@ export async function paint(
   const line = (y: number) => {
     c.fillStyle = theme.rule
     c.fillRect(68, y, 944, 2)
+  }
+  const rounded = (x: number, y: number, w: number, h: number, r: number) => {
+    c.beginPath()
+    if (typeof c.roundRect === 'function') {
+      c.roundRect(x, y, w, h, r)
+    } else {
+      // Older system WebKit versions can draw the same corners with arcTo.
+      c.moveTo(x + r, y)
+      c.arcTo(x + w, y, x + w, y + h, r)
+      c.arcTo(x + w, y + h, x, y + h, r)
+      c.arcTo(x, y + h, x, y, r)
+      c.arcTo(x, y, x + w, y, r)
+      c.closePath()
+    }
+    c.fill()
   }
   c.fillStyle = theme.paper
   c.fillRect(0, 0, W, H)
@@ -112,13 +135,9 @@ export async function paint(
   c.fillStyle = blend
   c.fillRect(0, 395, 1080, 106)
   c.fillStyle = '#c8bfff'
-  c.beginPath()
-  c.roundRect(64, 58, 53, 42, 12)
-  c.fill()
+  rounded(64, 58, 53, 42, 12)
   c.fillStyle = '#272044'
-  c.beginPath()
-  c.roundRect(70, 65, 41, 27, 7)
-  c.fill()
+  rounded(70, 65, 41, 27, 7)
   c.fillStyle = '#9ffbfc'
   c.fillRect(80, 72, 5, 13)
   c.fillRect(95, 72, 5, 13)
@@ -161,9 +180,7 @@ export async function paint(
   s.hours.forEach((n, i) => {
     const bh = n ? Math.max(8, (n / max) * 90) : 4
     c.fillStyle = n === max ? theme.sub : n ? theme.key : theme.rule
-    c.beginPath()
-    c.roundRect(68 + i * 39.6, 1294 - bh, 30, bh, Math.min(5, bh / 2))
-    c.fill()
+    rounded(68 + i * 39.6, 1294 - bh, 30, bh, Math.min(5, bh / 2))
   })
   text('00', 68, 1331, 22, theme.muted)
   text('12', 544, 1331, 22, theme.muted)
@@ -226,10 +243,25 @@ export function Wrapped({
       .catch(() => {
         if (live) setError(true)
       })
+      .finally(() => {
+        // Release the 1080 × 1440 backing store promptly, including stale renders.
+        off.width = off.height = 0
+      })
     return () => {
       live = false
     }
   }, [data, theme, mode, client, hideModel])
+  function savePoster() {
+    if (!canvas.current || !ready) return
+    try {
+      const png = canvas.current.toDataURL('image/png')
+      if (!png.startsWith('data:image/png;base64,')) throw new Error('PNG encoding failed')
+      void save('png', png.slice(png.indexOf(',') + 1))
+    } catch {
+      setReady(false)
+      setError(true)
+    }
+  }
   const enabled = data.summary.turns > 0
   return (
     <div className="reportGrid">
@@ -307,7 +339,7 @@ export function Wrapped({
         <button
           className="btn primary save"
           disabled={!enabled || !ready}
-          onClick={() => save('png', canvas.current!.toDataURL('image/png').split(',')[1])}
+          onClick={savePoster}
         >
           <Download size={17} />
           保存 PNG

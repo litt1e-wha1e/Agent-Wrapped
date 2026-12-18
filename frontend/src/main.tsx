@@ -27,6 +27,7 @@ import { createRoot } from 'react-dom/client'
 import { Dialog, Dot, Mark, Menu } from './components'
 import { LiveUpdates, statusLabels } from './live'
 import { Activity, Awards, Insights, Models, Overview } from './pages'
+import { isMac, refreshShortcut, shortcut } from './platform'
 import { Settings } from './Settings'
 import {
   analyze,
@@ -90,6 +91,7 @@ function keep(k: string, s: string) {
   } catch {}
 }
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)')
+if (isMac) document.documentElement.dataset.platform = 'mac'
 document.addEventListener('keydown', () => (document.documentElement.dataset.input = 'keys'))
 document.addEventListener('pointerdown', () => (document.documentElement.dataset.input = 'pointer'))
 
@@ -176,7 +178,7 @@ function App() {
         api,
         () => latest.current,
         accept,
-        () => setError('本机统计暂时无法更新，请按 F5 重试。'),
+        () => setError(`本机统计暂时无法更新，请按 ${refreshShortcut} 重试。`),
       ),
   )
   function receiveStatus({ state }: WatchStatus) {
@@ -387,15 +389,17 @@ function App() {
   }, [toast])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return
-      if (e.ctrlKey && /^[1-7]$/.test(e.key)) {
-        e.preventDefault()
-        go(nav[Number(e.key) - 1][0])
-      }
-      if (e.key === 'F5') {
-        e.preventDefault()
-        scan(false, true)
-      }
+      if (isMac && !api) return // Keep browser tab and reload shortcuts in the web preview.
+      const action = shortcut(e)
+      if (action === null || document.querySelector('dialog[open]')) return
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable || e.target.matches('input, textarea, select'))
+      ) return
+      e.preventDefault()
+      if (e.repeat) return
+      if (action === 'refresh') void scan(false, true)
+      else go(action === 'settings' ? 'settings' : nav[action][0])
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -414,10 +418,11 @@ function App() {
   const idle = state === 'waiting' || state === 'paused' || state === 'off'
   const statusText = demo ? '演示数据' : busy ? '同步中…' : label + (time && !idle ? ' · ' + time : '')
   const working = busy && !snap.events.length
-  const item = ([id, label, I]: (typeof nav)[number]) => (
+  const items = nav.map(([id, label, I], index) => (
     <button
       key={id}
-      title={label}
+      title={isMac && api ? `${label} (⌘${index + 1})` : label}
+      aria-keyshortcuts={api ? (isMac ? 'Meta+' : 'Control+') + (index + 1) : undefined}
       aria-label={label}
       aria-current={page === id ? 'page' : undefined}
       className={'navItem ' + (page === id ? 'active' : '')}
@@ -426,7 +431,7 @@ function App() {
       <I size={19} />
       <span>{label}</span>
     </button>
-  )
+  ))
   return (
     <div className={'shell ' + (thin ? 'thin' : '')}>
       <aside>
@@ -437,9 +442,9 @@ function App() {
           </span>
         </button>
         <nav>
-          {nav.slice(0, 5).map(item)}
+          {items.slice(0, 5)}
           <div className="divider" />
-          {item(nav[5])}
+          {items[5]}
         </nav>
         <div className="sideBottom">
           <button
@@ -456,7 +461,7 @@ function App() {
               {statusText}
             </small>
           </button>
-          {item(nav[6])}
+          {items[6]}
           <div className="sideTools">
             <button
               className="icon"
@@ -519,7 +524,8 @@ function App() {
               )}
               <button
                 className="btn square"
-                title={busy ? '正在刷新' : '刷新本机数据 (F5)'}
+                title={busy ? '正在刷新' : `刷新本机数据 (${refreshShortcut})`}
+                aria-keyshortcuts={isMac ? 'Meta+R' : 'F5'}
                 aria-label="刷新本机数据"
                 disabled={busy}
                 onClick={() => scan(false, true)}

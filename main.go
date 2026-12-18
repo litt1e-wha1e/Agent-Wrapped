@@ -7,12 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 
 	"agentwrapped/internal/data"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wr "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -37,15 +39,21 @@ func (a *App) show() {
 	if !a.ready.Load() || a.quitting.Load() {
 		return
 	}
+	if runtime.GOOS == "darwin" {
+		wr.Show(a.ctx)
+	}
 	wr.WindowShow(a.ctx)
+	a.resumeFromTray()
+	if runtime.GOOS == "darwin" || wr.WindowIsMinimised(a.ctx) {
+		wr.WindowUnminimise(a.ctx)
+	}
+}
+func (a *App) resumeFromTray() {
 	if a.inTray.Swap(false) {
 		a.live.mu.Lock()
 		updated := a.live.latest.Updated
 		a.live.mu.Unlock()
 		wr.EventsEmit(a.ctx, "watch-update", map[string]int64{"updated": updated})
-	}
-	if wr.WindowIsMinimised(a.ctx) {
-		wr.WindowUnminimise(a.ctx)
 	}
 }
 func (a *App) startup(ctx context.Context) {
@@ -54,7 +62,9 @@ func (a *App) startup(ctx context.Context) {
 	a.startClock()
 }
 func (a *App) beforeClose(ctx context.Context) bool {
-	if !a.quitting.Load() && a.tray.available.Load() && a.toTray.Load() {
+	// On macOS the window delegate handles the red close button separately.
+	// Cmd+Q and the application menu must always be able to quit.
+	if runtime.GOOS != "darwin" && !a.quitting.Load() && a.tray.available.Load() && a.toTray.Load() {
 		a.inTray.Store(true)
 		wr.WindowHide(ctx)
 		return true
@@ -76,6 +86,10 @@ func (a *App) shutdown(_ context.Context) {
 }
 func launch(testing bool) error {
 	user, err := os.UserCacheDir()
+	if runtime.GOOS == "darwin" {
+		// macOS can purge Library/Caches. Keep preferences in Application Support.
+		user, err = os.UserConfigDir()
+	}
 	if err != nil {
 		return err
 	}
@@ -109,12 +123,14 @@ func launch(testing bool) error {
 		BackgroundColour: options.NewRGB(16, 17, 21),
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup, OnDomReady: func(ctx context.Context) {
-			if test != nil {
-				test.run(ctx)
+			if !app.ready.CompareAndSwap(false, true) {
 				return
 			}
-			if app.ready.CompareAndSwap(false, true) {
+			if test == nil || runtime.GOOS == "darwin" {
 				app.tray.run(app)
+			}
+			if test != nil {
+				test.run(ctx, app)
 			}
 		},
 		OnBeforeClose: app.beforeClose, OnShutdown: app.shutdown,
@@ -124,6 +140,10 @@ func launch(testing bool) error {
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) { app.show() },
 		},
 		DragAndDrop: &options.DragAndDrop{DisableWebViewDrop: true},
+		Mac: &mac.Options{
+			About:       &mac.AboutInfo{Title: "Agent Wrapped", Message: "本机 AI 使用统计与个人回顾\nMIT License · Agent Wrapped contributors"},
+			DisableZoom: true,
+		},
 		Windows: &windows.Options{
 			WebviewUserDataPath: filepath.Join(dir, "WebView2"),
 			DisablePinchZoom:    true, WindowClassName: "AgentWrappedWindow",
@@ -136,7 +156,9 @@ func launch(testing bool) error {
 		},
 	}
 	if test != nil {
-		opt.StartHidden = true
+		// WebKit may suspend timers in a hidden WKWebView. The isolated
+		// macOS smoke test uses a visible window in the runner's GUI session.
+		opt.StartHidden = runtime.GOOS != "darwin"
 		opt.SingleInstanceLock = nil
 	}
 	if err := wails.Run(opt); err != nil {
