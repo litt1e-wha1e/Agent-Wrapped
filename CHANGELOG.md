@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.2.0
+
+- 新增 macOS 通用 DMG。Apple 芯片和 Intel 共用同一个安装包，使用系统 WebKit，无需额外安装运行时。
+- 使用原生 FSEvents 监听 Codex 和 Antigravity 的日志与数据库变更，支持增量统计和目录替换恢复。
+- Mac 菜单栏显示今日统计。支持 ⌘R 刷新、⌘1–7 切换页面和 ⌘, 打开设置。
+- 优化中文字体、日期选择、图表与海报输出对 WebKit 的兼容性。
+- 发布前在两种 Mac 架构上挂载同一 DMG 并执行合成数据自检。Mac 版采用临时签名，未使用 Developer ID 签名或经过 Apple 公证。
+
 ## 1.1.0
 
 - Windows 默认实时监听 Codex 和 Antigravity。短时间内的日志、SQLite 与 WAL 写入合并为一批，支持目录重建、重命名和异常重试。
